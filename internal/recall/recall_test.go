@@ -522,3 +522,41 @@ CPET-27 次卡抵项目需要保留成交分配。第二句不应进入标题。
 		t.Fatalf("derived label missing from recall pack:\n%s", text)
 	}
 }
+
+func TestGenerateCollapsesRepeatedBreadcrumb(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	path := filepath.Join(root, "experience", "synthesized", "2026-12-19-1.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir synthesized: %v", err)
+	}
+	content := `---
+title: "Harness Lab 网页语义校准约定"
+type: "experience"
+status: "synthesized"
+---
+
+# Harness Lab 网页语义校准约定
+
+## Source Signals
+
+### Harness Lab 网页语义校准约定
+
+Site calibration stores five authorized overrides locally.
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write synthesized: %v", err)
+	}
+	pack, err := Generate(root, Options{Task: "harness lab 语义校准"})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	if strings.Contains(string(pack), "Semantic > Semantic") {
+		t.Fatalf("breadcrumb repeated:\n%s", pack)
+	}
+	if !strings.Contains(string(pack), "#### Harness Lab 网页语义校准约定\n") {
+		t.Fatalf("breadcrumb missing or duplicated:\n%s", pack)
+	}
+}

@@ -250,7 +250,11 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 		if body == "" {
 			continue
 		}
-		breadcrumb := docTitle + " > " + displayLabel(sec.heading, body)
+		label := displayLabel(sec.heading, body)
+		breadcrumb := docTitle + " > " + label
+		if label == docTitle {
+			breadcrumb = docTitle
+		}
 		rendered := fmt.Sprintf("#### %s\n\n%s", breadcrumb, body)
 		freqs, length := textutil.TermFrequencies(relPath + "\n" + breadcrumb + "\n" + body)
 		out = append(out, sectionItem{
