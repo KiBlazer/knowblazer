@@ -148,7 +148,7 @@ Project mappings are machine-local, stored under `$XDG_CONFIG_HOME/knowblazer/pr
 * `knowblazer backup <create|restore> [--passphrase <text>]`: Encrypted archive creation and restoration.
 
 ### System & Integration
-* `knowblazer mcp [serve]`: Run Model Context Protocol server over stdio for AI tools.
+* `knowblazer mcp [serve] [--tools <list>]`: Run Model Context Protocol server over stdio for AI tools. Only `knowblazer_context` and `knowblazer_remember` are declared by default; pass `--tools knowblazer_status,knowblazer_search,knowblazer_capture` or `--tools all` (or set `KNOWBLAZER_MCP_TOOLS`) to opt into extra tools. Undeclared tools stay available through the CLI.
 * `knowblazer update`: Self-update knowblazer binary to the latest GitHub release.
 * `knowblazer version`: Display current version, build commit, and platform architecture.
 

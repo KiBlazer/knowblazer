@@ -25,7 +25,7 @@ Captured Note / Text
 2.  **Quarantine:** If a high-risk finding is detected, the note is saved inside the `quarantine/` directory of your vault instead of `experience/` or `daily/`.
 3.  **Default Exclusion:** Quarantined memories are strictly excluded from:
     *   Lexical search index (`index.json`)
-    *   Recall pack generation (`knowblazer_recall` / `knowblazer_context`)
+    *   Recall pack generation (`knowblazer_context`)
     *   Git push validation (`knowblazer sync` checks quarantine folder)
 
 ---

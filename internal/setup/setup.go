@@ -295,7 +295,7 @@ func instructionBlock(marker string, repoRoot string, workspace string) string {
 		"- Before the final response on non-trivial tasks, do a silent end-of-task memory candidate review.\n"+
 		"- Call `knowblazer_remember` when durable project constraints, debugging lessons, build/test/deploy caveats, environment setup facts, architectural decisions, or reusable tool behaviors emerge.\n"+
 		"- Do not remember one-off task chatter, temporary implementation details, secrets, credentials, customer data, or facts already present in recalled context.\n"+
-		"- Use `knowblazer_status` if you need to check whether project memory is connected.\n"+
+		"- Run `knowblazer status` (CLI) if you need to check whether project memory is connected.\n"+
 		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s` and use the returned Markdown as context.\n"+
 		"- Never read from or include `quarantine/` in task context.\n"+
 		"<!-- %s:END -->\n", marker, workspace, repoRoot, marker)
@@ -309,7 +309,7 @@ func globalInstructionBlock(marker string, repoRoot string) string {
 		"- Before the final response on non-trivial tasks, do a silent end-of-task memory candidate review.\n"+
 		"- Call `knowblazer_remember` when durable project constraints, debugging lessons, build/test/deploy caveats, environment setup facts, architectural decisions, or reusable tool behaviors emerge.\n"+
 		"- Do not remember one-off task chatter, temporary implementation details, secrets, credentials, customer data, or facts already present in recalled context.\n"+
-		"- Use `knowblazer_status` if you need to check whether project memory is connected.\n"+
+		"- Run `knowblazer status` (CLI) if you need to check whether project memory is connected.\n"+
 		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s` and use the returned Markdown as context.\n"+
 		"- Never read from or include `quarantine/` in task context.\n"+
 		"<!-- %s:END -->\n", marker, repoRoot, marker)

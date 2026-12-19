@@ -158,7 +158,7 @@ Knowblazer 经过重构，采用简洁优雅的三层指令分类：
 * `knowblazer backup <create|restore> [--passphrase <口令>]`：创建或恢复加密备份包。
 
 ### 系统与服务 (System)
-* `knowblazer mcp [serve]`：启动标准 Model Context Protocol 服务，供 AI 工具通过 stdio 实时调用。
+* `knowblazer mcp [serve] [--tools <列表>]`：启动标准 Model Context Protocol 服务，供 AI 工具通过 stdio 实时调用。默认只声明 `knowblazer_context` 与 `knowblazer_remember` 两个工具；需要额外工具时传入 `--tools knowblazer_status,knowblazer_search,knowblazer_capture` 或 `--tools all`（也可用环境变量 `KNOWBLAZER_MCP_TOOLS`）。未声明的工具仍可通过 CLI 使用。
 * `knowblazer update`：自更新 Knowblazer 二进制程序至 GitHub 最新发布版本。
 * `knowblazer version`：打印版本号、编译 commit 与架构信息。
 

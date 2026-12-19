@@ -38,7 +38,41 @@ type Response struct {
 	Error   *Error `json:"error,omitempty"`
 }
 
+// defaultTools is the minimal MCP surface. Anything else must be opted in
+// with --tools / KNOWBLAZER_MCP_TOOLS so clients only pay schema tokens for
+// tools they actually use.
+var defaultTools = []string{"knowblazer_context", "knowblazer_remember"}
+
+// toolOrder is the stable declaration order in tools/list.
+var toolOrder = []string{
+	"knowblazer_context",
+	"knowblazer_remember",
+	"knowblazer_status",
+	"knowblazer_search",
+	"knowblazer_capture",
+}
+
+type Options struct {
+	// Tools is an allowlist of tool names, comma-separated entries accepted.
+	// Empty means defaultTools; "all" enables every known tool.
+	Tools []string
+}
+
+type Server struct {
+	repoRoot string
+	enabled  map[string]bool
+}
+
 func Serve(repoRoot string, in io.Reader, out io.Writer) error {
+	return ServeWithOptions(repoRoot, in, out, Options{})
+}
+
+func ServeWithOptions(repoRoot string, in io.Reader, out io.Writer, opts Options) error {
+	enabled, err := resolveTools(opts.Tools)
+	if err != nil {
+		return err
+	}
+	s := &Server{repoRoot: repoRoot, enabled: enabled}
 	scanner := bufio.NewScanner(in)
 	const maxCapacity = 10 * 1024 * 1024 // 10MB
 	buf := make([]byte, 64*1024)
@@ -50,7 +84,7 @@ func Serve(repoRoot string, in io.Reader, out io.Writer) error {
 			_ = encoder.Encode(Response{JSONRPC: "2.0", Error: &Error{Code: -32700, Message: err.Error()}})
 			continue
 		}
-		resp := handle(repoRoot, req)
+		resp := s.handle(req)
 		if resp == nil {
 			continue
 		}
@@ -61,7 +95,7 @@ func Serve(repoRoot string, in io.Reader, out io.Writer) error {
 	return scanner.Err()
 }
 
-func handle(repoRoot string, req Request) *Response {
+func (s *Server) handle(req Request) *Response {
 	if req.ID == nil || strings.HasPrefix(req.Method, "notifications/") {
 		return nil
 	}
@@ -82,24 +116,13 @@ func handle(repoRoot string, req Request) *Response {
 	case "ping":
 		return ok(req.ID, map[string]any{})
 	case "tools/list":
-		return ok(req.ID, map[string]any{"tools": toolDefinitions()})
+		return ok(req.ID, map[string]any{"tools": s.toolDefinitions()})
 	case "tools/call":
-		return callTool(repoRoot, req)
-	case "knowblazer_context":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_remember":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_status":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_recall":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_search":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_capture":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
-	case "knowblazer_consolidate":
-		return directToolResult(repoRoot, req.ID, req.Method, req.Params)
+		return s.callTool(req)
 	default:
+		if strings.HasPrefix(req.Method, "knowblazer_") {
+			return s.directToolResult(req.ID, req.Method, req.Params)
+		}
 		return failWithCode(req.ID, -32601, fmt.Sprintf("unknown method: %s", req.Method))
 	}
 }
@@ -116,13 +139,13 @@ func failWithCode(id any, code int64, message string) *Response {
 	return &Response{JSONRPC: "2.0", ID: id, Error: &Error{Code: code, Message: message}}
 }
 
-func callTool(repoRoot string, req Request) *Response {
+func (s *Server) callTool(req Request) *Response {
 	name := stringParam(req.Params, "name")
 	args := mapParam(req.Params, "arguments")
 	if name == "" {
 		return fail(req.ID, "tool name is required")
 	}
-	result := directToolResult(repoRoot, req.ID, name, args)
+	result := s.directToolResult(req.ID, name, args)
 	if result == nil || result.Error != nil {
 		return result
 	}
@@ -145,7 +168,15 @@ func okResponse(id any, text string) *Response {
 	})
 }
 
-func directToolResult(repoRoot string, id any, name string, params map[string]any) *Response {
+func (s *Server) directToolResult(id any, name string, params map[string]any) *Response {
+	if !isKnownTool(name) {
+		return failWithCode(id, -32601, fmt.Sprintf("unknown tool: %s", name))
+	}
+	if !s.enabled[name] {
+		return failWithCode(id, -32601, fmt.Sprintf("tool not enabled: %s (enable with --tools)", name))
+	}
+	// Consolidation and recall packs are handled inside remember/context and
+	// by the CLI, so they are not declared as MCP tools.
 	switch name {
 	case "knowblazer_context":
 		task := stringParam(params, "task")
@@ -156,13 +187,13 @@ func directToolResult(repoRoot string, id any, name string, params map[string]an
 				workspace, _ = os.Getwd()
 			}
 			if workspace != "" {
-				if mapped, ok, err := projectmap.Resolve(repoRoot, workspace); err == nil && ok {
+				if mapped, ok, err := projectmap.Resolve(s.repoRoot, workspace); err == nil && ok {
 					project = mapped
 				}
 			}
 		}
 		explain := boolParam(params, "explain")
-		pack, err := recall.Generate(repoRoot, recall.Options{Task: task, Project: project, Explain: explain})
+		pack, err := recall.Generate(s.repoRoot, recall.Options{Task: task, Project: project, Explain: explain})
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -172,91 +203,146 @@ func directToolResult(repoRoot string, id any, name string, params map[string]an
 		if text == "" {
 			return fail(id, "text is required")
 		}
-		project := resolveProject(repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
+		project := resolveProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
 		if boolParam(params, "daily") {
-			path, err := daily.Add(repoRoot, daily.AddOptions{Text: text})
+			path, err := daily.Add(s.repoRoot, daily.AddOptions{Text: text})
 			if err != nil {
 				return fail(id, err.Error())
 			}
 			return ok(id, map[string]any{"path": path, "status": "daily", "project": project})
 		}
-		result, err := rememberText(repoRoot, text)
+		result, err := rememberText(s.repoRoot, text)
 		if err != nil {
 			return fail(id, err.Error())
 		}
 		result["project"] = project
 		return ok(id, result)
 	case "knowblazer_status":
-		status, err := status(repoRoot, stringParam(params, "workspace"))
+		state, err := status(s.repoRoot, stringParam(params, "workspace"))
 		if err != nil {
 			return fail(id, err.Error())
 		}
-		return ok(id, status)
-	case "knowblazer_recall":
-		task := stringParam(params, "task")
-		project := stringParam(params, "project")
-		explain := boolParam(params, "explain")
-		pack, err := recall.Generate(repoRoot, recall.Options{Task: task, Project: project, Explain: explain})
-		if err != nil {
-			return fail(id, err.Error())
-		}
-		return ok(id, string(pack))
+		return ok(id, state)
 	case "knowblazer_search":
 		query := stringParam(params, "query")
-		hits, err := index.Search(repoRoot, query)
+		hits, err := index.Search(s.repoRoot, query)
 		if err != nil {
 			return fail(id, err.Error())
 		}
 		return ok(id, hits)
 	case "knowblazer_capture":
 		source := stringParam(params, "file")
-		result, err := capture.Markdown(repoRoot, source)
+		result, err := capture.Markdown(s.repoRoot, source)
 		if err != nil {
 			return fail(id, err.Error())
 		}
 		return ok(id, result)
-	case "knowblazer_consolidate":
-		result, err := consolidate.Run(repoRoot)
-		if err != nil {
-			return fail(id, err.Error())
-		}
-		if result.Count == 0 {
-			return ok(id, map[string]any{"status": "noop", "count": 0})
-		}
-		return ok(id, map[string]any{"status": "synthesized", "path": result.Path, "count": result.Count})
 	default:
-		return fail(id, fmt.Sprintf("unknown tool: %s", name))
+		return failWithCode(id, -32601, fmt.Sprintf("unknown tool: %s", name))
 	}
 }
 
-func toolDefinitions() []map[string]any {
-	return []map[string]any{
-		toolDefinition("knowblazer_context", "Generate dynamic task context from Knowblazer memory. Pass workspace when available so project mapping resolves correctly.", map[string]any{
-			"task":      stringSchema("Task description to generate context for."),
+// ParseTools validates a --tools/KNOWBLAZER_MCP_TOOLS value. An empty value
+// means the default minimal surface.
+func ParseTools(value string) ([]string, error) {
+	names := splitToolList(value)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if _, err := resolveTools(names); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+func isKnownTool(name string) bool {
+	for _, known := range toolOrder {
+		if known == name {
+			return true
+		}
+	}
+	return false
+}
+
+func splitToolList(value string) []string {
+	var out []string
+	for _, raw := range strings.Split(value, ",") {
+		if name := strings.TrimSpace(raw); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func resolveTools(tools []string) (map[string]bool, error) {
+	known := knownToolDefinitions()
+	if len(tools) == 0 {
+		tools = defaultTools
+	}
+	enabled := make(map[string]bool)
+	for _, raw := range tools {
+		for _, name := range splitToolList(raw) {
+			if name == "all" {
+				for _, known := range toolOrder {
+					enabled[known] = true
+				}
+				continue
+			}
+			if _, ok := known[name]; !ok {
+				return nil, fmt.Errorf("unknown tool: %s (known: %s, or all)", name, strings.Join(toolOrder, ", "))
+			}
+			enabled[name] = true
+		}
+	}
+	if len(enabled) == 0 {
+		for _, name := range defaultTools {
+			enabled[name] = true
+		}
+	}
+	return enabled, nil
+}
+
+func (s *Server) toolDefinitions() []map[string]any {
+	known := knownToolDefinitions()
+	defs := make([]map[string]any, 0, len(toolOrder))
+	for _, name := range toolOrder {
+		if s.enabled[name] {
+			defs = append(defs, known[name])
+		}
+	}
+	return defs
+}
+
+// knownToolDefinitions holds every tool knowblazer can declare. Only tools in
+// the resolved allowlist reach tools/list; the rest stay CLI-only, which keeps
+// their schema cost out of the model context.
+func knownToolDefinitions() map[string]map[string]any {
+	return map[string]map[string]any{
+		"knowblazer_context": toolDefinition("knowblazer_context", "Pull task context (governance plus relevant memory) for a coding task. Call before non-trivial work.", map[string]any{
+			"task":      stringSchema("Task description to build context for."),
 			"project":   stringSchema("Optional project memory name."),
-			"workspace": stringSchema("Optional workspace path used to resolve project mapping."),
+			"workspace": workspaceSchema(),
 		}, []string{"task"}),
-		toolDefinition("knowblazer_remember", "Capture a fresh reusable memory signal or daily note. Pass workspace or project when available for project visibility.", map[string]any{
+		"knowblazer_remember": toolDefinition("knowblazer_remember", "Save a durable, reusable lesson or daily note. Sensitive text is quarantined and fresh memories auto-consolidate.", map[string]any{
 			"text":      stringSchema("Lesson text to remember."),
 			"project":   stringSchema("Optional project memory name."),
-			"workspace": stringSchema("Optional workspace path used to resolve project mapping."),
-			"daily":     map[string]any{"type": "boolean", "description": "Save as a daily note instead of fresh automatic memory."},
+			"workspace": workspaceSchema(),
+			"daily":     map[string]any{"type": "boolean", "description": "Save as a daily note instead of a fresh automatic memory."},
 		}, []string{"text"}),
-		toolDefinition("knowblazer_status", "Check Knowblazer memory connection and dynamic memory status.", map[string]any{
-			"workspace": stringSchema("Optional workspace path."),
+		"knowblazer_status": toolDefinition("knowblazer_status", "Report memory connection, project mapping, and memory counts.", map[string]any{
+			"workspace": workspaceSchema(),
 		}, nil),
-		toolDefinition("knowblazer_recall", "Generate a dynamic recall pack for a task.", map[string]any{
-			"task":    stringSchema("Task description."),
-			"project": stringSchema("Optional project memory name."),
-		}, []string{"task"}),
-		toolDefinition("knowblazer_search", "Search the Knowblazer local index.", map[string]any{
+		"knowblazer_search": toolDefinition("knowblazer_search", "Search the local memory index.", map[string]any{
 			"query": stringSchema("Search query."),
 		}, []string{"query"}),
-		toolDefinition("knowblazer_capture", "Capture a Markdown file into Knowblazer.", map[string]any{
+		"knowblazer_capture": toolDefinition("knowblazer_capture", "Capture a Markdown file into memory.", map[string]any{
 			"file": stringSchema("Markdown file path to capture."),
 		}, []string{"file"}),
-		toolDefinition("knowblazer_consolidate", "Consolidate fresh automatic memories into synthesized memory.", map[string]any{}, nil),
 	}
+}
+
+func workspaceSchema() map[string]any {
+	return stringSchema("Workspace path used to resolve the project mapping.")
 }
 
 func toolDefinition(name string, description string, properties map[string]any, required []string) map[string]any {

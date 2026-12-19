@@ -1091,11 +1091,24 @@ func runMCP(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Knowblazer repo not found. Run `knowblazer setup`, pass --repo, or set KNOWBLAZER_REPO.")
 		return 2
 	}
-	if err := mcp.Serve(repoRoot, os.Stdin, stdout); err != nil {
+	tools, err := mcp.ParseTools(mcpToolsValue(args))
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid --tools: %v\n", err)
+		return 2
+	}
+	if err := mcp.ServeWithOptions(repoRoot, os.Stdin, stdout, mcp.Options{Tools: tools}); err != nil {
 		fmt.Fprintf(stderr, "mcp serve failed: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// mcpToolsValue resolves the MCP tool allowlist, preferring the flag over env.
+func mcpToolsValue(args []string) string {
+	if value := flagValue(args, "--tools"); value != "" {
+		return value
+	}
+	return os.Getenv("KNOWBLAZER_MCP_TOOLS")
 }
 
 func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -1137,7 +1150,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  backup      Encrypted archive creation and restoration (create|restore)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "System:")
-	fmt.Fprintln(w, "  mcp         Run Model Context Protocol server for AI tools")
+	fmt.Fprintln(w, "  mcp         Run Model Context Protocol server for AI tools (--tools for extra tools)")
 	fmt.Fprintln(w, "  update      Self-update knowblazer to latest release")
 	fmt.Fprintln(w, "  version     Print version and build metadata")
 	fmt.Fprintln(w)
