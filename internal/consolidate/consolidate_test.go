@@ -335,3 +335,79 @@ func TestRunDropsNearDuplicateSignals(t *testing.T) {
 		}
 	}
 }
+
+func TestRunAppendsToSameDayRelatedDocument(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Deploy requires smoke tests before release.")
+	first, err := Run(root)
+	if err != nil {
+		t.Fatalf("first Run() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Deploy requires smoke tests after rollback.")
+	second, err := Run(root)
+	if err != nil {
+		t.Fatalf("second Run() error = %v", err)
+	}
+	if second.Path != first.Path {
+		t.Fatalf("related signal created a new document: %s vs %s", first.Path, second.Path)
+	}
+	if len(second.Paths) != 1 {
+		t.Fatalf("Paths = %v, want one document extended", second.Paths)
+	}
+	content, err := os.ReadFile(second.Path)
+	if err != nil {
+		t.Fatalf("read synthesized: %v", err)
+	}
+	text := string(content)
+	if strings.Count(text, "Source: `experience/auto/") != 2 {
+		t.Fatalf("both sources should be kept:\n%s", text)
+	}
+	if !strings.Contains(text, "before release.") || !strings.Contains(text, "after rollback.") {
+		t.Fatalf("both signals should be present:\n%s", text)
+	}
+	if !strings.Contains(text, "updated_at:") {
+		t.Fatalf("append should record updated_at:\n%s", text)
+	}
+}
+
+func TestRunAppendsOnlyRelatedTopics(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Deploy requires smoke tests before release.")
+	first, err := Run(root)
+	if err != nil {
+		t.Fatalf("first Run() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Kubernetes pod eviction happens under sustained memory pressure.")
+	second, err := Run(root)
+	if err != nil {
+		t.Fatalf("second Run() error = %v", err)
+	}
+	if second.Path == first.Path {
+		t.Fatalf("unrelated signal was appended to %s", first.Path)
+	}
+}
+
+func TestRunRecordsSourcesList(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Stripe webhook signature verification needs the raw request body.")
+	result, err := Run(root)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	content, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatalf("read synthesized: %v", err)
+	}
+	if !strings.Contains(string(content), "sources:\n  - \"experience/auto/") {
+		t.Fatalf("sources list missing:\n%s", content)
+	}
+}
