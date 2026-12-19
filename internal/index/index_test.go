@@ -3,6 +3,7 @@ package index
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,5 +145,74 @@ func TestSearchRebuildsStaleIndex(t *testing.T) {
 	}
 	if len(hits) == 0 || hits[0].Path != "experience/ops/beta.md" {
 		t.Fatalf("stale index not rebuilt, hits = %#v", hits)
+	}
+}
+
+func TestBuildSkipsConsolidatedAutoMemories(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	autoDir := filepath.Join(root, "experience", "auto")
+	if err := os.MkdirAll(autoDir, 0o755); err != nil {
+		t.Fatalf("mkdir auto: %v", err)
+	}
+	archived := `---
+title: "Memory"
+status: "consolidated"
+---
+
+# Memory
+
+Archived duplicate of a synthesized memory.
+`
+	if err := os.WriteFile(filepath.Join(autoDir, "old.md"), []byte(archived), 0o644); err != nil {
+		t.Fatalf("write archived: %v", err)
+	}
+	synthDir := filepath.Join(root, "experience", "synthesized")
+	if err := os.MkdirAll(synthDir, 0o755); err != nil {
+		t.Fatalf("mkdir synthesized: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(synthDir, "new.md"), []byte("# Archived duplicate\n\nArchived duplicate of a synthesized memory.\n"), 0o644); err != nil {
+		t.Fatalf("write synthesized: %v", err)
+	}
+
+	hits, err := Search(root, "archived duplicate synthesized")
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(hits) == 0 {
+		t.Fatal("Search() returned no hits")
+	}
+	for _, hit := range hits {
+		if strings.HasPrefix(hit.Path, "experience/auto/") {
+			t.Fatalf("index included archived auto memory: %#v", hits)
+		}
+	}
+}
+
+func TestSearchRebuildsOutdatedIndexVersion(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	dir := filepath.Join(root, "experience", "ops")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir experience: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "gamma.md"), []byte("# Gamma\n\nGamma drill needs a standby leader.\n"), 0o644); err != nil {
+		t.Fatalf("write gamma: %v", err)
+	}
+	// Simulate an index written by an older rule set.
+	legacy := `{"version": 1, "documents": []}`
+	if err := os.WriteFile(filepath.Join(root, ".knowblazer", "index.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatalf("write legacy index: %v", err)
+	}
+	hits, err := Search(root, "standby leader")
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(hits) == 0 || hits[0].Path != "experience/ops/gamma.md" {
+		t.Fatalf("outdated index not rebuilt, hits = %#v", hits)
 	}
 }

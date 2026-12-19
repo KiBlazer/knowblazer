@@ -20,7 +20,12 @@ type Document struct {
 	Snippet string         `json:"snippet"`
 }
 
+// indexVersion guards against reading an index written by older indexing
+// rules (a schema or admission change must invalidate the cached file).
+const indexVersion = 2
+
 type Index struct {
+	Version   int        `json:"version"`
 	Documents []Document `json:"documents"`
 }
 
@@ -34,7 +39,7 @@ type Hit struct {
 var indexedLayers = []string{"profile", "projects", "experience", "daily"}
 
 func Build(repoRoot string) (Index, error) {
-	var idx Index
+	idx := Index{Version: indexVersion}
 	for _, layer := range indexedLayers {
 		root := filepath.Join(repoRoot, layer)
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
@@ -50,6 +55,9 @@ func Build(repoRoot string) (Index, error) {
 				return nil
 			}
 			text := string(content)
+			if isArchivedAutoMemory(filepath.ToSlash(rel), text) {
+				return nil
+			}
 			freqs, length := textutil.TermFrequencies(rel + "\n" + text)
 			idx.Documents = append(idx.Documents, Document{
 				Path:    filepath.ToSlash(rel),
@@ -80,6 +88,15 @@ func Save(repoRoot string, idx Index) error {
 	return os.WriteFile(path, content, 0o644)
 }
 
+// isArchivedAutoMemory skips consolidated auto memories: recall already reads
+// their synthesized counterpart, so indexing both would surface duplicates.
+func isArchivedAutoMemory(rel string, content string) bool {
+	if !strings.HasPrefix(rel, "experience/auto/") {
+		return false
+	}
+	return !strings.Contains(content, `status: "fresh"`) && !strings.Contains(content, `status: "auto_promoted"`)
+}
+
 func Load(repoRoot string) (Index, error) {
 	content, err := os.ReadFile(filepath.Join(repoRoot, ".knowblazer", "index.json"))
 	if err != nil {
@@ -88,6 +105,9 @@ func Load(repoRoot string) (Index, error) {
 	var idx Index
 	if err := json.Unmarshal(content, &idx); err != nil {
 		return Index{}, err
+	}
+	if idx.Version != indexVersion {
+		return Index{}, fmt.Errorf("index version %d is outdated (want %d)", idx.Version, indexVersion)
 	}
 	return idx, nil
 }
