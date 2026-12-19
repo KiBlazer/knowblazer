@@ -480,11 +480,45 @@ func TestGenerateWithExplainDiagnostics(t *testing.T) {
 	}
 }
 
+func TestGenerateReplacesGenericMemoryHeadings(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	path := filepath.Join(root, "experience", "synthesized", "2026-12-15-1.md")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir synthesized: %v", err)
+	}
+	content := `---
+title: "Synthesized Memory 2026-12-15"
+type: "experience"
+status: "synthesized"
+---
 
+# Synthesized Memory 2026-12-15
 
+## Source Signals
 
+### Memory
 
+Source: ` + "`experience/auto/2026-12-15-091341-memory.md`" + `
 
+CPET-27 次卡抵项目需要保留成交分配。第二句不应进入标题。
 
+`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write synthesized: %v", err)
+	}
 
-
+	pack, err := Generate(root, Options{Task: "CPET-27 次卡 抵项目"})
+	if err != nil {
+		t.Fatalf("Generate() error = %v", err)
+	}
+	text := string(pack)
+	if strings.Contains(text, "> Memory") {
+		t.Fatalf("generic heading kept in recall pack:\n%s", text)
+	}
+	if !strings.Contains(text, "CPET-27 次卡抵项目需要保留成交分配") {
+		t.Fatalf("derived label missing from recall pack:\n%s", text)
+	}
+}

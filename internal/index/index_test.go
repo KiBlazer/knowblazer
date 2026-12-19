@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/knowblazer/knowblazer/internal/repo"
 )
@@ -112,4 +113,36 @@ func TestSearchPrioritizesShortFocusedNoteOverLongDilutedNote(t *testing.T) {
 
 }
 
+func TestSearchRebuildsStaleIndex(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	dir := filepath.Join(root, "experience", "ops")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatalf("mkdir experience: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "alpha.md"), []byte("# Alpha\n\nAlpha runbook lives here.\n"), 0o644); err != nil {
+		t.Fatalf("write alpha: %v", err)
+	}
+	if _, err := Build(root); err != nil {
+		t.Fatalf("Build() error = %v", err)
+	}
+	// Make the index look older than the corpus, then add a new document.
+	indexPath := filepath.Join(root, ".knowblazer", "index.json")
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(indexPath, old, old); err != nil {
+		t.Fatalf("chtimes index: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "beta.md"), []byte("# Beta\n\nBeta failover needs a manual drain.\n"), 0o644); err != nil {
+		t.Fatalf("write beta: %v", err)
+	}
 
+	hits, err := Search(root, "beta failover")
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if len(hits) == 0 || hits[0].Path != "experience/ops/beta.md" {
+		t.Fatalf("stale index not rebuilt, hits = %#v", hits)
+	}
+}

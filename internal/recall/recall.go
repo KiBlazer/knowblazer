@@ -141,6 +141,19 @@ func readExisting(paths ...string) []string {
 	return parts
 }
 
+// displayLabel replaces a heading that carries no signal (a memory titled
+// "Memory") with the first sentence of its body, so recalled context is
+// readable without rewriting the stored memories.
+func displayLabel(heading string, body string) string {
+	if !textutil.IsGenericTitle(heading) {
+		return heading
+	}
+	if summary := textutil.Summarize(body, 60); summary != "" {
+		return summary
+	}
+	return heading
+}
+
 type sectionItem struct {
 	path       string
 	breadcrumb string
@@ -215,11 +228,12 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 
 	// If no subheadings found, treat entire document as a single section
 	if len(rawSections) == 0 {
+		breadcrumb := displayLabel(docTitle, content)
 		freqs, length := textutil.TermFrequencies(relPath + "\n" + content)
 		return []sectionItem{
 			{
 				path:       relPath,
-				breadcrumb: docTitle,
+				breadcrumb: breadcrumb,
 				priority:   priority,
 				content:    content,
 				bmDoc: bm25.Document{
@@ -236,7 +250,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 		if body == "" {
 			continue
 		}
-		breadcrumb := docTitle + " > " + sec.heading
+		breadcrumb := docTitle + " > " + displayLabel(sec.heading, body)
 		rendered := fmt.Sprintf("#### %s\n\n%s", breadcrumb, body)
 		freqs, length := textutil.TermFrequencies(relPath + "\n" + breadcrumb + "\n" + body)
 		out = append(out, sectionItem{

@@ -378,7 +378,7 @@ func rememberText(repoRoot string, text string) (map[string]any, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	result, err := capture.MarkdownAuto(repoRoot, name)
+	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "mcp:remember"})
 	if err != nil {
 		return nil, err
 	}

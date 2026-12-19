@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+// TestMain isolates project-mapping writes so running the suite never touches
+// the developer's real ~/.config/knowblazer/projects store.
+func TestMain(m *testing.M) {
+	configDir, err := os.MkdirTemp("", "knowblazer-cli-config-*")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("XDG_CONFIG_HOME", configDir); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(configDir)
+	os.Exit(code)
+}
+
 func TestRunHelpIncludesCoreWorkflow(t *testing.T) {
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
@@ -580,7 +595,6 @@ func TestRunRecallWithExplain(t *testing.T) {
 		t.Fatalf("recall --explain missing diagnostics:\n%s", stdout.String())
 	}
 }
-
 
 func TestRunExplicitConsolidateIsNoopAfterAutomaticConsolidation(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "memory")

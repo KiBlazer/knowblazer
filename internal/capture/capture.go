@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/knowblazer/knowblazer/internal/scan"
+	"github.com/knowblazer/knowblazer/internal/textutil"
 )
 
 type Result struct {
@@ -17,15 +17,29 @@ type Result struct {
 	ScanLevel scan.Level
 }
 
+// Options controls where a captured note lands and how it is described.
+type Options struct {
+	AutoPromote bool
+	// Origin is the provenance label stored in front matter. It defaults to
+	// sourcePath; callers that stage content in a temp file should pass a
+	// stable label (e.g. "mcp:remember") so the memory stays traceable.
+	Origin string
+}
+
 func Markdown(repoRoot string, sourcePath string) (Result, error) {
-	return markdown(repoRoot, sourcePath, false)
+	return WithOptions(repoRoot, sourcePath, Options{})
 }
 
 func MarkdownAuto(repoRoot string, sourcePath string) (Result, error) {
-	return markdown(repoRoot, sourcePath, true)
+	return WithOptions(repoRoot, sourcePath, Options{AutoPromote: true})
 }
 
-func markdown(repoRoot string, sourcePath string, autoPromote bool) (Result, error) {
+func WithOptions(repoRoot string, sourcePath string, opts Options) (Result, error) {
+	return markdown(repoRoot, sourcePath, opts)
+}
+
+func markdown(repoRoot string, sourcePath string, opts Options) (Result, error) {
+	autoPromote := opts.AutoPromote
 	if !isMarkdown(sourcePath) {
 		return Result{}, errors.New("only Markdown files are supported in MVP")
 	}
@@ -58,9 +72,19 @@ func markdown(repoRoot string, sourcePath string, autoPromote bool) (Result, err
 	}
 
 	title := titleFromMarkdown(content, sourcePath)
-	slug := slugify(title)
+	if textutil.IsGenericTitle(title) {
+		if derived := textutil.Summarize(string(content), 60); derived != "" {
+			title = derived
+			content = retitleHeading(content, title)
+		}
+	}
+	slug := textutil.Slug(title)
 	if slug == "" {
 		slug = "note"
+	}
+	origin := opts.Origin
+	if origin == "" {
+		origin = sourcePath
 	}
 
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
@@ -68,7 +92,7 @@ func markdown(repoRoot string, sourcePath string, autoPromote bool) (Result, err
 	}
 
 	targetPath := filepath.Join(targetDir, fmt.Sprintf("%s-%s.md", now.Format("2006-01-02-150405"), slug))
-	wrapped := addFrontMatter(content, title, noteType, status, sourcePath, now, scanResult.Level)
+	wrapped := addFrontMatter(content, title, noteType, status, origin, now, scanResult.Level)
 	if err := os.WriteFile(targetPath, wrapped, 0o644); err != nil {
 		return Result{}, err
 	}
@@ -110,22 +134,24 @@ scan_level: "%s"
 	return []byte(frontMatter + body)
 }
 
-func slugify(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var buf strings.Builder
-	hyphen := false
-	for _, r := range value {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			buf.WriteRune(r)
-			hyphen = false
-		} else if !hyphen {
-			if buf.Len() > 0 {
-				buf.WriteByte('-')
-				hyphen = true
-			}
-		}
+// retitleHeading replaces a generic H1 (e.g. "# Memory") with the derived
+// title so document headings and front matter agree.
+func retitleHeading(content []byte, title string) []byte {
+	if title == "" || strings.HasPrefix(string(content), "---\n") {
+		return content
 	}
-	return strings.TrimSuffix(buf.String(), "-")
+	lines := strings.Split(string(content), "\n")
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if strings.HasPrefix(trimmed, "# ") && textutil.IsGenericTitle(strings.TrimPrefix(trimmed, "# ")) {
+			lines[i] = "# " + title
+		}
+		break
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
 
 func escapeYAML(value string) string {

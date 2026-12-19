@@ -30,9 +30,12 @@ type Hit struct {
 	Snippet string  `json:"snippet"`
 }
 
+// indexedLayers are the repo layers that take part in the search index.
+var indexedLayers = []string{"profile", "projects", "experience", "daily"}
+
 func Build(repoRoot string) (Index, error) {
 	var idx Index
-	for _, layer := range []string{"profile", "projects", "experience", "daily"} {
+	for _, layer := range indexedLayers {
 		root := filepath.Join(repoRoot, layer)
 		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
 			if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
@@ -89,9 +92,36 @@ func Load(repoRoot string) (Index, error) {
 	return idx, nil
 }
 
+// indexStale reports whether any indexed markdown file changed after the index
+// was written, so search does not silently answer from an outdated corpus.
+func indexStale(repoRoot string) bool {
+	info, err := os.Stat(filepath.Join(repoRoot, ".knowblazer", "index.json"))
+	if err != nil {
+		return true
+	}
+	builtAt := info.ModTime()
+	stale := false
+	for _, layer := range indexedLayers {
+		root := filepath.Join(repoRoot, layer)
+		_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+			if err != nil || stale || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
+				return nil
+			}
+			if fileInfo, statErr := entry.Info(); statErr == nil && fileInfo.ModTime().After(builtAt) {
+				stale = true
+			}
+			return nil
+		})
+		if stale {
+			return true
+		}
+	}
+	return false
+}
+
 func Search(repoRoot string, query string) ([]Hit, error) {
 	idx, err := Load(repoRoot)
-	if err != nil {
+	if err != nil || indexStale(repoRoot) {
 		idx, err = Build(repoRoot)
 		if err != nil {
 			return nil, err

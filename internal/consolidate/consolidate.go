@@ -9,10 +9,24 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/knowblazer/knowblazer/internal/textutil"
+)
+
+const (
+	// clusterThreshold is the token overlap above which two fresh signals are
+	// considered to be about the same topic and merged into one synthesized doc.
+	clusterThreshold = 0.40
+	// dedupeThreshold is the overlap above which a signal is treated as a
+	// near-duplicate and folded into an earlier signal instead of repeated.
+	dedupeThreshold = 0.85
 )
 
 type Result struct {
+	// Path is the first synthesized file written (kept for callers that expect
+	// a single output); Paths holds every file written in this run.
 	Path  string
+	Paths []string
 	Count int
 }
 
@@ -21,6 +35,7 @@ type memory struct {
 	relPath string
 	title   string
 	body    string
+	tokens  map[string]struct{}
 }
 
 func Run(repoRoot string) (Result, error) {
@@ -37,17 +52,21 @@ func Run(repoRoot string) (Result, error) {
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return Result{}, err
 	}
-	target := filepath.Join(targetDir, now.Format("2006-01-02-150405")+"-synthesized-memory.md")
-	content := synthesizedContent(fresh, now)
-	if err := os.WriteFile(target, content, 0o644); err != nil {
-		return Result{}, err
+
+	var paths []string
+	for _, cluster := range clusterMemories(fresh) {
+		target := nextTargetPath(targetDir, now, clusterTitle(cluster))
+		if err := os.WriteFile(target, synthesizedContent(cluster, now), 0o644); err != nil {
+			return Result{}, err
+		}
+		paths = append(paths, target)
 	}
 	for _, item := range fresh {
 		if err := markConsolidated(item.path); err != nil {
 			return Result{}, err
 		}
 	}
-	return Result{Path: target, Count: len(fresh)}, nil
+	return Result{Path: paths[0], Paths: paths, Count: len(fresh)}, nil
 }
 
 func CountFresh(repoRoot string) (int, error) {
@@ -90,11 +109,13 @@ func freshMemories(repoRoot string) ([]memory, error) {
 		if err != nil {
 			return err
 		}
+		body := boundedBody(stripFrontMatter(text))
 		items = append(items, memory{
 			path:    path,
 			relPath: filepath.ToSlash(rel),
 			title:   title(text),
-			body:    boundedBody(stripFrontMatter(text)),
+			body:    body,
+			tokens:  textutil.TokenSet(body),
 		})
 		return nil
 	})
@@ -112,18 +133,94 @@ func isFresh(content string) bool {
 	return strings.Contains(content, `status: "fresh"`) || strings.Contains(content, `status: "auto_promoted"`)
 }
 
+// clusterMemories groups signals whose token overlap crosses clusterThreshold.
+// Near-duplicates (dedupeThreshold) are dropped from the group but still get
+// marked consolidated, so repeated signals are not written twice.
+func clusterMemories(items []memory) [][]memory {
+	assigned := make([]bool, len(items))
+	var clusters [][]memory
+	for i := range items {
+		if assigned[i] {
+			continue
+		}
+		assigned[i] = true
+		cluster := []memory{items[i]}
+		for j := i + 1; j < len(items); j++ {
+			if assigned[j] {
+				continue
+			}
+			if textutil.Jaccard(items[i].tokens, items[j].tokens) < clusterThreshold {
+				continue
+			}
+			assigned[j] = true
+			if isNearDuplicate(cluster, items[j]) {
+				continue
+			}
+			cluster = append(cluster, items[j])
+		}
+		clusters = append(clusters, cluster)
+	}
+	return clusters
+}
+
+func isNearDuplicate(cluster []memory, candidate memory) bool {
+	for _, member := range cluster {
+		if textutil.Jaccard(member.tokens, candidate.tokens) >= dedupeThreshold {
+			return true
+		}
+	}
+	return false
+}
+
+func clusterTitle(items []memory) string {
+	longest := ""
+	for _, item := range items {
+		if len(item.body) > len(longest) {
+			longest = item.body
+		}
+	}
+	if summary := textutil.Summarize(longest, 60); summary != "" {
+		return summary
+	}
+	for _, item := range items {
+		if !textutil.IsGenericTitle(item.title) {
+			return item.title
+		}
+	}
+	return "Memory"
+}
+
+func nextTargetPath(targetDir string, now time.Time, title string) string {
+	slug := textutil.Slug(title)
+	if slug == "" {
+		slug = "synthesized-memory"
+	}
+	base := now.Format("2006-01-02-150405")
+	target := filepath.Join(targetDir, base+"-"+slug+".md")
+	for n := 2; fileExists(target); n++ {
+		target = filepath.Join(targetDir, fmt.Sprintf("%s-%d-%s.md", base, n, slug))
+	}
+	return target
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
 func synthesizedContent(items []memory, capturedAt time.Time) []byte {
+	title := clusterTitle(items)
 	var out bytes.Buffer
 	fmt.Fprintf(&out, `---
-title: "Synthesized Memory %s"
+title: "%s"
 type: "experience"
 status: "synthesized"
 source: "knowblazer consolidate"
 captured_at: "%s"
 ---
 
-`, capturedAt.Format("2006-01-02"), capturedAt.Format(time.RFC3339))
-	fmt.Fprintf(&out, "# Synthesized Memory %s\n\n", capturedAt.Format("2006-01-02"))
+`, escapeYAML(title), capturedAt.Format(time.RFC3339))
+	fmt.Fprintf(&out, "# %s\n\n", title)
 	fmt.Fprintln(&out, "Automatically consolidated from fresh memory signals.")
 	fmt.Fprintln(&out)
 	fmt.Fprintln(&out, "## Source Signals")
@@ -133,12 +230,22 @@ captured_at: "%s"
 		if body == "" {
 			body = item.title
 		}
-		fmt.Fprintf(&out, "### %s\n\n", item.title)
+		heading := item.title
+		if textutil.IsGenericTitle(heading) {
+			if summary := textutil.Summarize(body, 60); summary != "" {
+				heading = summary
+			}
+		}
+		fmt.Fprintf(&out, "### %s\n\n", heading)
 		fmt.Fprintf(&out, "Source: `%s`\n\n", item.relPath)
 		fmt.Fprintln(&out, body)
 		fmt.Fprintln(&out)
 	}
 	return out.Bytes()
+}
+
+func escapeYAML(value string) string {
+	return strings.ReplaceAll(value, `"`, `\"`)
 }
 
 func markConsolidated(path string) error {
@@ -158,14 +265,29 @@ func markConsolidated(path string) error {
 }
 
 func title(content string) string {
+	body := stripFrontMatter(content)
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "title:") {
-			return strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "title:")), `"`)
+			candidate := strings.Trim(strings.TrimSpace(strings.TrimPrefix(line, "title:")), `"`)
+			if !textutil.IsGenericTitle(candidate) {
+				return candidate
+			}
+			break
 		}
+	}
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "# ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "# "))
+			candidate := strings.TrimSpace(strings.TrimPrefix(line, "# "))
+			if !textutil.IsGenericTitle(candidate) {
+				return candidate
+			}
+			break
 		}
+	}
+	if summary := textutil.Summarize(body, 60); summary != "" {
+		return summary
 	}
 	return "Memory"
 }

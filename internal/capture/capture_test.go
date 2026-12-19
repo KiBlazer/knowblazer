@@ -160,3 +160,54 @@ func TestMarkdownGeneratesSemanticSlugForNonASCII(t *testing.T) {
 		t.Fatalf("filename %q missing semantic title slug, got fallback instead", base)
 	}
 }
+
+func TestMarkdownAutoDerivesTitleFromGenericHeading(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	source := filepath.Join(t.TempDir(), "memory.md")
+	if err := os.WriteFile(source, []byte("# Memory\n\nDeploys need smoke tests before release.\n"), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	result, err := MarkdownAuto(root, source)
+	if err != nil {
+		t.Fatalf("MarkdownAuto() error = %v", err)
+	}
+	captured, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatalf("read captured: %v", err)
+	}
+	text := string(captured)
+	if !strings.Contains(text, `title: "Deploys need smoke tests before release"`) {
+		t.Fatalf("front matter title not derived:\n%s", text)
+	}
+	if !strings.Contains(text, "# Deploys need smoke tests before release") {
+		t.Fatalf("heading not retitled:\n%s", text)
+	}
+	if strings.Contains(text, "# Memory") {
+		t.Fatalf("generic heading kept:\n%s", text)
+	}
+}
+
+func TestMarkdownAutoRecordsOrigin(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	source := filepath.Join(t.TempDir(), "memory.md")
+	if err := os.WriteFile(source, []byte("# Memory\n\nStage content in a temp file but keep provenance.\n"), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	result, err := WithOptions(root, source, Options{AutoPromote: true, Origin: "mcp:remember"})
+	if err != nil {
+		t.Fatalf("WithOptions() error = %v", err)
+	}
+	captured, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatalf("read captured: %v", err)
+	}
+	if !strings.Contains(string(captured), `source: "mcp:remember"`) {
+		t.Fatalf("origin not recorded:\n%s", captured)
+	}
+}

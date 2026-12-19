@@ -237,3 +237,101 @@ func TestRunTruncatesUtf8WithoutCorruptingRunes(t *testing.T) {
 	}
 }
 
+func writeFreshMemory(t *testing.T, root string, body string) string {
+	t.Helper()
+	source := filepath.Join(t.TempDir(), "memory.md")
+	if err := os.WriteFile(source, []byte("# Memory\n\n"+body+"\n"), 0o644); err != nil {
+		t.Fatalf("write source: %v", err)
+	}
+	result, err := capture.WithOptions(root, source, capture.Options{AutoPromote: true, Origin: "test"})
+	if err != nil {
+		t.Fatalf("capture.WithOptions() error = %v", err)
+	}
+	return result.Path
+}
+
+func TestRunMergesRelatedSignals(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Deploy requires smoke tests before release.")
+	writeFreshMemory(t, root, "Deploy requires smoke tests after rollback.")
+
+	result, err := Run(root)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.Count != 2 {
+		t.Fatalf("Count = %d, want 2 signals", result.Count)
+	}
+	if len(result.Paths) != 1 {
+		t.Fatalf("Paths = %v, want a single merged document", result.Paths)
+	}
+	content, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatalf("read synthesized: %v", err)
+	}
+	text := string(content)
+	if strings.Count(text, "Source: `experience/auto/") != 2 {
+		t.Fatalf("merged document should list both sources:\n%s", text)
+	}
+	for _, want := range []string{"before release.", "after rollback."} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("merged document missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "# Memory\n") {
+		t.Fatalf("merged document kept a generic title:\n%s", text)
+	}
+}
+
+func TestRunSplitsUnrelatedSignals(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	writeFreshMemory(t, root, "Stripe webhook signature verification needs the raw request body.")
+	writeFreshMemory(t, root, "Kubernetes pod eviction happens under sustained memory pressure.")
+
+	result, err := Run(root)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.Count != 2 || len(result.Paths) != 2 {
+		t.Fatalf("result = %#v, want 2 signals in 2 documents", result)
+	}
+}
+
+func TestRunDropsNearDuplicateSignals(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatalf("repo.Init() error = %v", err)
+	}
+	first := writeFreshMemory(t, root, "Deploy requires smoke tests before release.")
+	second := writeFreshMemory(t, root, "Deploy requires smoke tests before release now.")
+
+	result, err := Run(root)
+	if err != nil {
+		t.Fatalf("Run() error = %v", err)
+	}
+	if result.Count != 2 || len(result.Paths) != 1 {
+		t.Fatalf("result = %#v, want 2 signals in 1 document", result)
+	}
+	content, err := os.ReadFile(result.Path)
+	if err != nil {
+		t.Fatalf("read synthesized: %v", err)
+	}
+	if strings.Count(string(content), "Source: `experience/auto/") != 1 {
+		t.Fatalf("near duplicate should be folded once:\n%s", content)
+	}
+	for _, path := range []string{first, second} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read auto memory: %v", err)
+		}
+		if !strings.Contains(string(raw), `status: "consolidated"`) {
+			t.Fatalf("auto memory %s not marked consolidated", path)
+		}
+	}
+}
