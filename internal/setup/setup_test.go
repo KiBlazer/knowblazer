@@ -180,7 +180,14 @@ func TestMemoryInstructions(t *testing.T) {
 		"global":  globalInstructionBlock(marker, "/notes"),
 		"project": codexInstructionBlock("/notes", "/project"),
 	} {
-		for _, want := range []string{"knowblazer_context", "silently review", "knowblazer_remember", "when permitted", "transient, recalled, sensitive, and customer data", "Never access `quarantine/`", "knowblazer recall \"<task>\" --repo /notes"} {
+		for _, want := range []string{
+			"Before non-trivial coding, call `knowblazer_context`",
+			"Before finishing non-trivial tasks, silently review",
+			"If writes are permitted, call `knowblazer_remember`",
+			"transient, recalled, sensitive, and customer data",
+			"Never access `quarantine/`",
+			"knowblazer recall \"<task>\" --repo /notes",
+		} {
 			if !strings.Contains(block, want) {
 				t.Errorf("%s instructions missing %q", scope, want)
 			}

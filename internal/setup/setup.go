@@ -303,9 +303,10 @@ func memoryInstructions(marker, repoRoot, workspaceArg string) string {
 	}
 	return fmt.Sprintf("<!-- %s:START -->\n"+
 		"## Knowblazer Memory\n\n"+
-		"- Non-trivial coding: call `knowblazer_context` with task and %s.\n"+
+		"- Before non-trivial coding, call `knowblazer_context` with task and %s.\n"+
 		"- MCP unavailable: use `knowblazer recall \"<task>\" --repo %s`.\n"+
-		"- Before finishing non-trivial tasks, silently review and `knowblazer_remember` only new, durable engineering knowledge when permitted.\n"+
+		"- Before finishing non-trivial tasks, silently review memory candidates.\n"+
+		"- If writes are permitted, call `knowblazer_remember` only for new, durable engineering knowledge.\n"+
 		"- Exclude transient, recalled, sensitive, and customer data.\n"+
 		"- Never access `quarantine/`.\n"+
 		"<!-- %s:END -->\n", marker, workspaceArg, repoRoot, marker)
