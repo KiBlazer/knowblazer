@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"runtime"
 	"sort"
 	"time"
@@ -66,6 +67,84 @@ type Report struct {
 	Directions                                              map[string][]string
 }
 
+type experimentDiagRow struct {
+	ID string
+	recall.ExperimentDiagnostics
+}
+
+type matchDiagRow struct {
+	ID string
+	recall.MatchDiagnostics
+}
+
+type experimentDiagFile struct {
+	Algorithm   string
+	Config      *recall.ExperimentConfig
+	Rows        []experimentDiagRow
+	MatchConfig *recall.MatchConfig `json:",omitempty"`
+	MatchRows   []matchDiagRow      `json:",omitempty"`
+}
+
+func reportAlgorithm(exp *recall.ExperimentConfig, match *recall.MatchConfig) string {
+	if match != nil {
+		return match.Algorithm(exp != nil && exp.Mode == recall.ExperimentB)
+	}
+	return experimentAlgorithm(exp)
+}
+
+func experimentAlgorithm(exp *recall.ExperimentConfig) string {
+	if exp == nil {
+		return AlgorithmBaseline
+	}
+	switch exp.Mode {
+	case recall.ExperimentB:
+		return fmt.Sprintf("P0-02-B-maxscore-%.6g-v1", exp.MaxScoreThreshold)
+	case recall.ExperimentC:
+		return fmt.Sprintf("P0-02-C-min%d-cov%.6g-v1", exp.AnchorMin, exp.AnchorCoverage)
+	case recall.ExperimentD:
+		return fmt.Sprintf("P0-02-D-df%.6g-emin%d-ecov%.6g-v1", exp.CommonDFFraction, exp.EffectiveMin, exp.EffectiveCoverage)
+	case recall.ExperimentE:
+		combine := exp.Combine
+		if combine != "and" {
+			combine = "or"
+		}
+		return fmt.Sprintf("P0-02-E-%s-c(min%d,cov%.6g)-d(df%.6g,emin%d,ecov%.6g)-v1", combine, exp.AnchorMin, exp.AnchorCoverage, exp.CommonDFFraction, exp.EffectiveMin, exp.EffectiveCoverage)
+	default:
+		return "P0-02-unknown"
+	}
+}
+
+func buildExperiment(mode string, maxScore float64, anchorMin int, anchorCoverage float64, commonDF float64, effectiveMin int, effectiveCoverage float64, combine string) (*recall.ExperimentConfig, error) {
+	if mode == "" || mode == "off" {
+		return nil, nil
+	}
+	if combine != "or" && combine != "and" {
+		return nil, fmt.Errorf("invalid experiment combine")
+	}
+	exp := &recall.ExperimentConfig{Mode: recall.ExperimentMode(mode), MaxScoreThreshold: maxScore, AnchorMin: anchorMin, AnchorCoverage: anchorCoverage, CommonDFFraction: commonDF, EffectiveMin: effectiveMin, EffectiveCoverage: effectiveCoverage, Combine: combine}
+	switch exp.Mode {
+	case recall.ExperimentB:
+		if maxScore <= 0 {
+			return nil, fmt.Errorf("invalid experiment max score threshold")
+		}
+	case recall.ExperimentC:
+		if anchorMin < 1 || anchorCoverage <= 0 || anchorCoverage > 1 {
+			return nil, fmt.Errorf("invalid experiment anchor parameters")
+		}
+	case recall.ExperimentD:
+		if commonDF <= 0 || commonDF > 1 || effectiveMin < 1 || effectiveCoverage <= 0 || effectiveCoverage > 1 {
+			return nil, fmt.Errorf("invalid experiment effective term parameters")
+		}
+	case recall.ExperimentE:
+		if anchorMin < 1 || anchorCoverage <= 0 || anchorCoverage > 1 || commonDF <= 0 || commonDF > 1 || effectiveMin < 1 || effectiveCoverage <= 0 || effectiveCoverage > 1 {
+			return nil, fmt.Errorf("invalid experiment combined parameters")
+		}
+	default:
+		return nil, fmt.Errorf("invalid experiment mode")
+	}
+	return exp, nil
+}
+
 func compare(r *Report, b []byte) bool {
 	return compareReport(r, b) == nil
 }
@@ -81,7 +160,21 @@ func Run(args []string, out, stderr io.Writer) int {
 	base := fs.String("baseline", "", "")
 	manifest := fs.Bool("manifest", false, "")
 	red := fs.String("redaction", "unspecified", "")
-	usage := "knowblazer eval --repo DIR --cases FILE --as-of RFC3339 [--split dev|holdout|all] [--format text|json] [--baseline JSON] [--redaction synthetic|manual|unspecified] [--manifest (private source list, cases optional)]"
+	experimentMode := fs.String("experiment", "", "")
+	expMaxScore := fs.Float64("exp-max-score", 0, "")
+	expAnchorMin := fs.Int("exp-anchor-min", 2, "")
+	expAnchorCoverage := fs.Float64("exp-anchor-coverage", 0.5, "")
+	expCommonDF := fs.Float64("exp-common-df", 0.2, "")
+	expEffectiveMin := fs.Int("exp-effective-min", 2, "")
+	expEffectiveCoverage := fs.Float64("exp-effective-coverage", 0.6, "")
+	expCombine := fs.String("exp-combine", "or", "")
+	diagnostics := fs.String("diagnostics", "", "")
+	matchConfig := fs.String("match-config", "", "")
+	order := fs.String("source-order", "", "")
+	baselineGate := fs.Bool("baseline-gate", false, "")
+	corrections := fs.Bool("explicit-corrections", false, "")
+	suppress := fs.Bool("suppress-superseded", false, "")
+	usage := "knowblazer eval --repo DIR --cases FILE --as-of RFC3339 [--split dev|holdout|all] [--format text|json] [--baseline JSON] [--redaction synthetic|manual|unspecified] [--manifest (private source list, cases optional)] [--experiment off|B|C|D|E --exp-*] [--match-config FILE [--source-order soft50|soft80|score] [--baseline-gate] [--suppress-superseded [--explicit-corrections]]] [--diagnostics FILE]"
 	fail := func(e error, msg string) int {
 		fmt.Fprintln(stderr, "eval:", msg)
 		if e == invalid {
@@ -108,6 +201,45 @@ func Run(args []string, out, stderr io.Writer) int {
 		*format != "text" && *format != "json" ||
 		*red != "synthetic" && *red != "manual" && *red != "unspecified" {
 		return fail(invalid, usage)
+	}
+	exp, expErr := buildExperiment(*experimentMode, *expMaxScore, *expAnchorMin, *expAnchorCoverage, *expCommonDF, *expEffectiveMin, *expEffectiveCoverage, *expCombine)
+	if expErr != nil {
+		return fail(invalid, "invalid experiment option")
+	}
+	var matchCfg *recall.MatchConfig
+	if *matchConfig != "" {
+		cfgBytes, readErr := read(*matchConfig)
+		if readErr != nil {
+			return fail(readErr, "match config read failed")
+		}
+		matchCfg, readErr = recall.ParseMatchConfig(cfgBytes)
+		if readErr != nil {
+			return fail(invalid, "invalid match config")
+		}
+	}
+	if matchCfg != nil && exp != nil && (exp.Mode != recall.ExperimentB || exp.MaxScoreThreshold != 28) {
+		return fail(invalid, "unsupported match config experiment combination")
+	}
+	if !recall.SourceOrder(*order).Valid() {
+		return fail(invalid, "invalid source order")
+	}
+	if (*baselineGate || *corrections || *suppress || *order != "") && matchCfg == nil {
+		return fail(invalid, "matching policies require --match-config")
+	}
+	if *baselineGate && exp == nil {
+		return fail(invalid, "--baseline-gate requires B at 28")
+	}
+	if matchCfg != nil {
+		matchCfg.SourceOrder = recall.SourceOrder(*order)
+		matchCfg.BaselineGate = *baselineGate
+		matchCfg.SuppressSuperseded = *suppress
+		matchCfg.Corrections = *corrections
+		if matchCfg.Validate() != nil {
+			return fail(invalid, "invalid correction policy")
+		}
+	}
+	if *diagnostics != "" && exp == nil && matchCfg == nil {
+		return fail(invalid, "diagnostics requires experiment or match config")
 	}
 	var data, prior []byte
 	var cases []Case
@@ -143,19 +275,21 @@ func Run(args []string, out, stderr io.Writer) int {
 	}
 	r := Report{
 		Conditions: Conditions{ReportSchema, ScoringVersion, s.Hash, digest(data), *date, *split, *red},
-		Algorithm:  AlgorithmBaseline, Evaluator: evaluatorIdentity(),
+		Algorithm:  reportAlgorithm(exp, matchCfg), Evaluator: evaluatorIdentity(),
 		Platform: runtime.GOOS + "/" + runtime.GOARCH + " " + runtime.Version(),
 		MinScore: recall.DefaultMinScore, TopK: recall.TopK, SectionBytes: recall.MaxExperienceBytes, PackBytes: recall.MaxPackBytes,
 		Files: len(s.Files), Sections: len(s.Bodies), Groups: map[string]Group{},
 	}
 	var times []int
+	var diagRows []experimentDiagRow
+	var matchRows []matchDiagRow
 	for round := 0; round <= 3; round++ {
 		for _, c := range cases {
 			if *split != "all" && c.Split != *split {
 				continue
 			}
 			start := time.Now()
-			tr := recall.Observe(*root, recall.Options{Task: c.Query, Project: c.Project}, now)
+			tr := recall.Observe(*root, recall.Options{Task: c.Query, Project: c.Project, Experiment: exp, Match: matchCfg}, now)
 			elapsed := time.Since(start)
 			if tr.Err != nil {
 				return fail(tr.Err, "recall failed")
@@ -165,6 +299,12 @@ func Run(args []string, out, stderr io.Writer) int {
 			}
 			if round == 1 {
 				r.Rows = append(r.Rows, score(c, tr, s.IDs, s.Bodies))
+				if exp != nil && tr.Experiment != nil {
+					diagRows = append(diagRows, experimentDiagRow{ID: c.ID, ExperimentDiagnostics: *tr.Experiment})
+				}
+				if matchCfg != nil && tr.Match != nil {
+					matchRows = append(matchRows, matchDiagRow{ID: c.ID, MatchDiagnostics: *tr.Match})
+				}
 			}
 		}
 	}
@@ -189,6 +329,15 @@ func Run(args []string, out, stderr io.Writer) int {
 	if *base != "" {
 		if err := compareReport(&r, prior); err != nil {
 			return fail(invalid, "incompatible baseline: "+err.Error())
+		}
+	}
+	if diagnostics != nil && *diagnostics != "" {
+		payload, err := json.Marshal(experimentDiagFile{Algorithm: r.Algorithm, Config: exp, Rows: diagRows, MatchConfig: matchCfg, MatchRows: matchRows})
+		if err != nil {
+			return fail(err, "diagnostics encoding failed")
+		}
+		if err := os.WriteFile(*diagnostics, payload, 0o600); err != nil {
+			return fail(err, "diagnostics write failed")
 		}
 	}
 	var buf bytes.Buffer

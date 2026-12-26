@@ -24,10 +24,12 @@ const (
 )
 
 type Options struct {
-	Task     string
-	Project  string
-	MinScore float64
-	Explain  bool
+	Task       string
+	Project    string
+	MinScore   float64
+	Explain    bool
+	Experiment *ExperimentConfig
+	Match      *MatchConfig
 }
 
 type ExplainCandidate struct {
@@ -64,6 +66,8 @@ type Trace struct {
 	Clipped         map[string]bool
 	PackClipped     bool
 	Err             error
+	Experiment      *ExperimentDiagnostics
+	Match           *MatchDiagnostics
 	sections        map[string]traceSection
 }
 
@@ -113,6 +117,14 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	if task == "" {
 		return nil, errors.New("task is required")
 	}
+	if opts.Match != nil {
+		if opts.Match.BaselineGate && (opts.Experiment == nil || opts.Experiment.Mode != ExperimentB || opts.Experiment.MaxScoreThreshold != 28) {
+			return nil, errors.New("baseline gate requires experiment B at 28")
+		}
+		if err := opts.Match.Validate(); err != nil {
+			return nil, err
+		}
+	}
 
 	var out bytes.Buffer
 	fmt.Fprintln(&out, "# Knowblazer Recall Pack")
@@ -142,7 +154,7 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	if minScore <= 0 {
 		minScore = DefaultMinScore
 	}
-	experience, diag := relevantExperience(repoRoot, task, TopK, minScore, tr)
+	experience, diag := relevantExperience(repoRoot, task, TopK, minScore, opts.Experiment, opts.Match, tr)
 	start := out.Len() + len("### Relevant Experience\n\n")
 	writeSection(&out, "Relevant Experience", experience)
 
@@ -263,6 +275,7 @@ type sectionItem struct {
 	priority   int
 	content    string
 	body       string
+	title      string
 	bmDoc      bm25.Document
 }
 
@@ -365,7 +378,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 			path:       relPath,
 			breadcrumb: breadcrumb,
 			priority:   priority,
-			content:    rendered, body: body,
+			content:    rendered, body: body, title: breadcrumb,
 			bmDoc: bm25.Document{
 				Length: length,
 				Freqs:  freqs,
@@ -375,9 +388,18 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 	return out
 }
 
-func relevantExperience(repoRoot string, task string, maxFiles int, minScore float64, tr *Trace) ([]string, *Diagnostics) {
+func relevantExperience(repoRoot string, task string, maxFiles int, minScore float64, exp *ExperimentConfig, match *MatchConfig, tr *Trace) ([]string, *Diagnostics) {
 	keywords := keywords(task)
-	if len(keywords) == 0 {
+	var md *MatchDiagnostics
+	var mq matchQuery
+	if match != nil {
+		md = &MatchDiagnostics{}
+		mq = prepareMatchQuery(match, task, md)
+		if tr != nil {
+			tr.Match = md
+		}
+	}
+	if len(keywords) == 0 && (match == nil || len(mq.identifiers) == 0 && len(mq.compounds) == 0 && len(mq.concepts) == 0) {
 		return nil, nil
 	}
 
@@ -439,16 +461,34 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 
 	diag.TotalScored = len(allSections)
 	corpus := bm25.NewCorpus(bmDocs)
+	var prepared []matchPrepared
+	if match != nil {
+		prepared = scoreMatchSections(match, mq, keywords, allSections, corpus, minScore, md)
+	}
 	type candidate struct {
-		ref      string
-		content  string
-		path     string
-		score    float64
-		priority int
+		ref       string
+		content   string
+		body      string
+		path      string
+		score     float64
+		baseScore float64
+		priority  int
+		freqs     map[string]int
 	}
 	var candidates []candidate
-	for _, sec := range allSections {
-		score := corpus.Score(sec.bmDoc, keywords)
+	var baseline []baselineEntry
+	for i, sec := range allSections {
+		var baseScore, score float64
+		if match != nil {
+			baseScore = prepared[i].baseScore
+			score = prepared[i].finalScore
+		} else {
+			baseScore = corpus.Score(sec.bmDoc, keywords)
+			score = baseScore
+		}
+		if match != nil && match.BaselineGate && baseScore >= minScore {
+			baseline = append(baseline, baselineEntry{path: sec.path, priority: sec.priority, score: baseScore})
+		}
 		admitted := score >= minScore
 		diag.Candidates = append(diag.Candidates, ExplainCandidate{
 			Path:       sec.path,
@@ -462,28 +502,108 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 		}
 		if admitted {
 			candidates = append(candidates, candidate{
-				ref: sec.ref, content: sec.content,
-				path:     sec.path,
-				score:    score,
-				priority: sec.priority,
+				ref: sec.ref, content: sec.content, body: sec.body,
+				path:      sec.path,
+				score:     score,
+				baseScore: baseScore,
+				priority:  sec.priority,
+				freqs:     sec.bmDoc.Freqs,
 			})
 		}
 	}
+	var order SourceOrder
+	if match != nil {
+		order = match.SourceOrder
+	}
 	sort.Slice(candidates, func(i, j int) bool {
-		if candidates[i].priority != candidates[j].priority {
-			return candidates[i].priority < candidates[j].priority
-		}
-		if candidates[i].score == candidates[j].score {
-			return candidates[i].path < candidates[j].path
-		}
-		return candidates[i].score > candidates[j].score
+		a, b := &candidates[i], &candidates[j]
+		return order.before(a.priority, b.priority, a.score, b.score, a.path, b.path)
 	})
 
-	var parts []string
+	var selected []candidate
 	for i, candidate := range candidates {
 		if i >= maxFiles {
 			break
 		}
+		selected = append(selected, candidate)
+	}
+	if match != nil && md != nil && len(selected) > 0 {
+		md.SelectedBaseFirst = selected[0].baseScore
+		md.SelectedFinalFirst = selected[0].score
+		for _, c := range selected {
+			if c.baseScore > md.SelectedBaseMax {
+				md.SelectedBaseMax = c.baseScore
+			}
+			if c.score > md.SelectedFinalMax {
+				md.SelectedFinalMax = c.score
+			}
+		}
+	}
+	if exp != nil && exp.Mode != "" {
+		expSelected := make([]experimentCandidate, 0, len(selected))
+		for _, c := range selected {
+			expSelected = append(expSelected, experimentCandidate{path: c.path, body: c.body, score: c.score, freqs: c.freqs})
+		}
+		if match != nil && match.BaselineGate {
+			expSelected = baselineGatePool(baseline, maxFiles)
+		}
+		diag := evaluateExperiment(exp, task, keywords, len(expSelected), expSelected, corpus.TotalDocs, corpus.DocFreq)
+		if match != nil && match.BaselineGate && len(expSelected) == 0 {
+			diag.Decision = "reject"
+			diag.Reason = "baseline_empty"
+		}
+		if tr != nil {
+			tr.Experiment = &diag
+		}
+		if diag.Decision == "reject" {
+			selected = nil
+		}
+	}
+	// Only filter after the gate. Never refill from ranks beyond the original top K.
+	if match != nil && match.SuppressSuperseded && len(selected) > 1 {
+		lead := selected[0]
+		kept := selected[:1]
+		for _, other := range selected[1:] {
+			if lead.path == other.path && supersededBy(task, lead.body, other.body) {
+				md.Suppressed++
+				continue
+			}
+			kept = append(kept, other)
+		}
+		selected = kept
+	}
+	if match != nil && match.Corrections && len(selected) > 1 {
+		// An explicit correction may rank below the original. If it has
+		// multiple plausible targets, keep them all for review.
+		removed := make([]bool, len(selected))
+		for j, newer := range selected {
+			target := -1
+			for i, older := range selected {
+				if i == j || older.path != newer.path || !corrects(task, newer.body, older.body) {
+					continue
+				}
+				if target >= 0 {
+					target = -1
+					break
+				}
+				target = i
+			}
+			if target >= 0 {
+				removed[target] = true
+			}
+		}
+		kept := selected[:0]
+		for i, c := range selected {
+			if removed[i] {
+				md.Corrected++
+				continue
+			}
+			kept = append(kept, c)
+		}
+		selected = kept
+	}
+	var parts []string
+	for _, candidate := range selected {
 		if tr != nil {
 			tr.Ranked = append(tr.Ranked, candidate.ref)
 		}

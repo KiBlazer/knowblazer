@@ -501,11 +501,11 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 
 	output := flagValue(args, "--output")
 	explain := hasFlag(args, "--explain")
-	pack, err := recall.Generate(repoRoot, recall.Options{
+	pack, err := recall.GenerateTrialAware(repoRoot, recall.Options{
 		Task:    task,
 		Project: project,
 		Explain: explain,
-	})
+	}, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "recall failed: %v\n", err)
 		return 1

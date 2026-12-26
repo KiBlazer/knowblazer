@@ -193,7 +193,7 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 			}
 		}
 		explain := boolParam(params, "explain")
-		pack, err := recall.Generate(s.repoRoot, recall.Options{Task: task, Project: project, Explain: explain})
+		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: project, Explain: explain}, os.Stderr)
 		if err != nil {
 			return fail(id, err.Error())
 		}
