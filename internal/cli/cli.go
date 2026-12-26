@@ -15,6 +15,7 @@ import (
 	"github.com/knowblazer/knowblazer/internal/daily"
 	"github.com/knowblazer/knowblazer/internal/doctor"
 	"github.com/knowblazer/knowblazer/internal/dream"
+	"github.com/knowblazer/knowblazer/internal/eval"
 	"github.com/knowblazer/knowblazer/internal/importer/specstory"
 	"github.com/knowblazer/knowblazer/internal/index"
 	"github.com/knowblazer/knowblazer/internal/mcp"
@@ -46,6 +47,8 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return runSetup(args[1:], stdout, stderr)
 	case "remember":
 		return runRemember(args[1:], stdout, stderr)
+	case "eval":
+		return eval.Run(args[1:], stdout, stderr)
 	case "recall":
 		return runRecall(args[1:], stdout, stderr)
 	case "status":
@@ -1138,6 +1141,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Core Commands:")
 	fmt.Fprintln(w, "  setup       Initialize memory repo and connect AI tools (--global supported)")
 	fmt.Fprintln(w, "  remember    Save lessons, solutions, markdown files, or daily notes")
+	fmt.Fprintln(w, "  eval        Evaluate a frozen snapshot offline (eval --help)")
 	fmt.Fprintln(w, "  recall      Retrieve tailored context pack for an engineering task")
 	fmt.Fprintln(w, "  status      Check current workspace mapping and memory connection")
 	fmt.Fprintln(w, "  sync        Sync memory repo with remote Git (status|commit|push|pull)")

@@ -1,12 +1,14 @@
 package recall
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/knowblazer/knowblazer/internal/repo"
 )
@@ -558,5 +560,101 @@ Site calibration stores five authorized overrides locally.
 	}
 	if !strings.Contains(string(pack), "#### Harness Lab 网页语义校准约定\n") {
 		t.Fatalf("breadcrumb missing or duplicated:\n%s", pack)
+	}
+}
+
+func traceRun(root string, opts Options, now time.Time) (*Trace, []byte, error) {
+	tr := &Trace{Now: now, Bodies: map[string]string{}, Visible: map[string]string{}, Candidates: map[string]ExplainCandidate{}, Clipped: map[string]bool{}}
+	pack, err := generate(root, opts, tr)
+	return tr, pack, err
+}
+
+func TestExplainDoesNotChangeRankingOrEvaluationBody(t *testing.T) {
+	now, _ := time.Parse(time.RFC3339, "2026-12-26T12:00:00+08:00")
+	root := filepath.Join("..", "eval", "testdata", "snapshot")
+	golden, err := os.ReadFile(filepath.Join("..", "eval", "testdata", "golden.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Task: "orbit"}
+	off, packOff, err := traceRun(root, opts, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	onOpts := opts
+	onOpts.Explain = true
+	on, packOn, err := traceRun(root, onOpts, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(packOff, golden) || !bytes.Equal(off.Pack, golden) || !bytes.Equal(on.Pack, golden) {
+		t.Fatal("evaluation body differs from original golden")
+	}
+	if !bytes.Contains(packOn, []byte("## Recall Diagnostics")) {
+		t.Fatal("explain pack missing diagnostics")
+	}
+	if !reflect.DeepEqual(off.Candidates, on.Candidates) || !reflect.DeepEqual(off.Ranked, on.Ranked) ||
+		!reflect.DeepEqual(off.Display, on.Display) || !reflect.DeepEqual(off.Visible, on.Visible) ||
+		!reflect.DeepEqual(off.Clipped, on.Clipped) || off.PackClipped != on.PackClipped {
+		t.Fatalf("diagnostics changed trace:\noff=%+v\non=%+v", off, on)
+	}
+}
+
+func TestExplainDoesNotConsumeEvaluationBudget(t *testing.T) {
+	now, _ := time.Parse(time.RFC3339, "2026-12-26T12:00:00+08:00")
+	root := t.TempDir()
+	writeFile := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile("experience/1.md", "orbit anchor\n")
+	writeFile("profile/preferences.md", strings.Repeat("p", 8000))
+	writeFile("daily/2026-12-26.md", strings.Repeat("t", 8000))
+	fill := 3000
+	var off *Trace
+	var packOff []byte
+	for i := 0; i < 12; i++ {
+		writeFile("daily/2026-12-25.md", strings.Repeat("y", fill))
+		var err error
+		off, packOff, err = traceRun(root, Options{Task: "orbit"}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		delta := MaxPackBytes - 100 - len(packOff)
+		if delta == 0 || delta > -5 && delta < 5 {
+			break
+		}
+		fill += delta
+		if fill < 0 || fill >= MaxExperienceBytes {
+			t.Fatalf("cannot tune fixture: fill=%d len=%d", fill, len(packOff))
+		}
+	}
+	if len(packOff) > MaxPackBytes-20 || off.PackClipped {
+		t.Fatalf("fixture not near budget: len=%d clipped=%v", len(packOff), off.PackClipped)
+	}
+	onOpts := Options{Task: "orbit", Explain: true}
+	on, packOn, err := traceRun(root, onOpts, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(packOn) > MaxPackBytes || !bytes.Contains(packOn, []byte("## Recall Diagnostics")) {
+		t.Fatal("explain pack did not exercise diagnostics")
+	}
+	if !bytes.Equal(off.Pack, on.Pack) || !bytes.Equal(off.Pack, packOff) {
+		t.Fatal("diagnostics entered evaluation body")
+	}
+	if off.PackClipped != on.PackClipped || off.PackClipped {
+		t.Fatal("diagnostics consumed evaluation budget")
+	}
+	if !reflect.DeepEqual(off.Candidates, on.Candidates) || !reflect.DeepEqual(off.Ranked, on.Ranked) ||
+		!reflect.DeepEqual(off.Display, on.Display) || !reflect.DeepEqual(off.Visible, on.Visible) ||
+		!reflect.DeepEqual(off.Clipped, on.Clipped) {
+		t.Fatal("diagnostics changed evaluation trace")
 	}
 }

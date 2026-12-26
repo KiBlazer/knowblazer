@@ -9,14 +9,18 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/knowblazer/knowblazer/internal/bm25"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
 
 const (
-	maxPackBytes    = 20 * 1024
-	DefaultMinScore = 0.15
+	maxPackBytes       = MaxPackBytes
+	MaxPackBytes       = 20 * 1024
+	MaxExperienceBytes = 8 * 1024
+	TopK               = 5
+	DefaultMinScore    = 0.15
 )
 
 type Options struct {
@@ -42,6 +46,69 @@ type Diagnostics struct {
 }
 
 func Generate(repoRoot string, opts Options) ([]byte, error) {
+	return generate(repoRoot, opts, nil)
+}
+
+type traceSection struct {
+	content string
+	body    string
+}
+
+// Trace contains private text. Only anonymized measurements belong in reports.
+type Trace struct {
+	Now             time.Time
+	Pack            []byte
+	Ranked, Display []string
+	Bodies, Visible map[string]string
+	Candidates      map[string]ExplainCandidate
+	Clipped         map[string]bool
+	PackClipped     bool
+	Err             error
+	sections        map[string]traceSection
+}
+
+func newTrace(now time.Time) *Trace {
+	return &Trace{Now: now, Bodies: map[string]string{}, Visible: map[string]string{}, Candidates: map[string]ExplainCandidate{}, Clipped: map[string]bool{}, sections: map[string]traceSection{}}
+}
+
+func ensureTrace(tr *Trace) {
+	if tr.Bodies == nil {
+		tr.Bodies = map[string]string{}
+	}
+	if tr.Visible == nil {
+		tr.Visible = map[string]string{}
+	}
+	if tr.Candidates == nil {
+		tr.Candidates = map[string]ExplainCandidate{}
+	}
+	if tr.Clipped == nil {
+		tr.Clipped = map[string]bool{}
+	}
+	if tr.sections == nil {
+		tr.sections = map[string]traceSection{}
+	}
+}
+
+// Observe captures a single production run at a fixed time without rendering diagnostics.
+func Observe(root string, opts Options, now time.Time) *Trace {
+	tr := newTrace(now)
+	opts.Explain = false
+	pack, err := generate(root, opts, tr)
+	if err == nil && tr.Pack == nil {
+		tr.Pack = pack
+	}
+	if err != nil {
+		tr.Err = err
+	}
+	return tr
+}
+
+func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
+	now := time.Now()
+	if tr != nil {
+		ensureTrace(tr)
+		now = tr.Now
+	}
 	task := strings.TrimSpace(opts.Task)
 	if task == "" {
 		return nil, errors.New("task is required")
@@ -51,20 +118,20 @@ func Generate(repoRoot string, opts Options) ([]byte, error) {
 	fmt.Fprintln(&out, "# Knowblazer Recall Pack")
 	fmt.Fprintln(&out)
 	fmt.Fprintf(&out, "Task: %s\n", task)
-	fmt.Fprintf(&out, "Generated at: %s\n", time.Now().Format(time.RFC3339))
+	fmt.Fprintf(&out, "Generated at: %s\n", now.Format(time.RFC3339))
 	fmt.Fprintln(&out)
 
 	fmt.Fprintln(&out, "## Tier 1: Mandatory Constraints & Governance")
 	fmt.Fprintln(&out, "> Directives in this tier represent mandatory project constraints and developer principles that must be strictly preserved.")
 	fmt.Fprintln(&out)
 
-	writeSection(&out, "Developer Preferences", readExisting(
+	writeSection(&out, "Developer Preferences", readExisting(tr,
 		filepath.Join(repoRoot, "profile", "preferences.md"),
 		filepath.Join(repoRoot, "profile", "decision-principles.md"),
 	))
 
 	if opts.Project != "" {
-		writeSection(&out, "Project Context", readExisting(filepath.Join(repoRoot, "projects", opts.Project+".md")))
+		writeSection(&out, "Project Context", readExisting(tr, filepath.Join(repoRoot, "projects", opts.Project+".md")))
 	}
 
 	fmt.Fprintln(&out, "## Tier 2: Empirical Reference & Past Cases")
@@ -75,10 +142,11 @@ func Generate(repoRoot string, opts Options) ([]byte, error) {
 	if minScore <= 0 {
 		minScore = DefaultMinScore
 	}
-	experience, diag := relevantExperience(repoRoot, task, 5, minScore)
+	experience, diag := relevantExperience(repoRoot, task, TopK, minScore, tr)
+	start := out.Len() + len("### Relevant Experience\n\n")
 	writeSection(&out, "Relevant Experience", experience)
 
-	daily := recentDaily(repoRoot)
+	daily := recentDaily(repoRoot, tr)
 	writeSection(&out, "Recent Daily Notes", daily)
 
 	fmt.Fprintln(&out, "## Cautions")
@@ -88,6 +156,37 @@ func Generate(repoRoot string, opts Options) ([]byte, error) {
 	fmt.Fprintln(&out, "- Tier 2 provides historical lessons and reference heuristics to consult, not rigid commands.")
 	fmt.Fprintln(&out, "- It prioritizes synthesized memory and uses fresh automatic memory as lower-confidence context.")
 	fmt.Fprintln(&out, "- Verify commands and secrets before running anything.")
+
+	if tr != nil {
+		body := out.Bytes()
+		tr.Pack = limitBytes(append([]byte(nil), body...), MaxPackBytes)
+		end := len(body)
+		if end > MaxPackBytes {
+			tr.PackClipped = true
+			end = MaxPackBytes - len("\n\n[truncated]")
+		}
+		for i, id := range tr.Display {
+			part := strings.TrimSpace(experience[i])
+			if part == "" {
+				continue
+			}
+			n := min(len(part), max(0, end-start))
+			if n > 0 {
+				sec := tr.sections[id]
+				lead := len(sec.content) - len(strings.TrimLeftFunc(sec.content, unicode.IsSpace))
+				contentEnd := min(len(sec.content), MaxExperienceBytes)
+				inPart := min(n, max(0, contentEnd-lead))
+				bodyStart := max(0, len(sec.content)-len(sec.body)-lead)
+				if inPart > bodyStart {
+					if visible := strings.TrimSpace(part[bodyStart:inPart]); visible != "" {
+						tr.Visible[id] = visible
+					}
+				}
+			}
+			tr.Clipped[id] = n < len(part) || len(tr.sections[id].content) > MaxExperienceBytes
+			start += len(part) + 2
+		}
+	}
 
 	if opts.Explain && diag != nil {
 		fmt.Fprintln(&out)
@@ -110,7 +209,7 @@ func Generate(repoRoot string, opts Options) ([]byte, error) {
 		}
 	}
 
-	return limitBytes(out.Bytes(), maxPackBytes), nil
+	return limitBytes(out.Bytes(), MaxPackBytes), nil
 }
 
 func writeSection(out *bytes.Buffer, title string, parts []string) {
@@ -130,10 +229,13 @@ func writeSection(out *bytes.Buffer, title string, parts []string) {
 	}
 }
 
-func readExisting(paths ...string) []string {
+func readExisting(tr *Trace, paths ...string) []string {
 	var parts []string
 	for _, path := range paths {
 		content, err := os.ReadFile(path)
+		if tr != nil && err != nil && !os.IsNotExist(err) {
+			tr.Err = err
+		}
 		if err == nil {
 			parts = append(parts, limitString(string(content), 8*1024))
 		}
@@ -155,10 +257,12 @@ func displayLabel(heading string, body string) string {
 }
 
 type sectionItem struct {
+	ref        string
 	path       string
 	breadcrumb string
 	priority   int
 	content    string
+	body       string
 	bmDoc      bm25.Document
 }
 
@@ -235,7 +339,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 				path:       relPath,
 				breadcrumb: breadcrumb,
 				priority:   priority,
-				content:    content,
+				content:    content, body: content,
 				bmDoc: bm25.Document{
 					Length: length,
 					Freqs:  freqs,
@@ -261,7 +365,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 			path:       relPath,
 			breadcrumb: breadcrumb,
 			priority:   priority,
-			content:    rendered,
+			content:    rendered, body: body,
 			bmDoc: bm25.Document{
 				Length: length,
 				Freqs:  freqs,
@@ -271,7 +375,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 	return out
 }
 
-func relevantExperience(repoRoot string, task string, maxFiles int, minScore float64) ([]string, *Diagnostics) {
+func relevantExperience(repoRoot string, task string, maxFiles int, minScore float64, tr *Trace) ([]string, *Diagnostics) {
 	keywords := keywords(task)
 	if len(keywords) == 0 {
 		return nil, nil
@@ -287,10 +391,22 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 
 	root := filepath.Join(repoRoot, "experience")
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if tr != nil {
+			if err != nil && !(path == root && os.IsNotExist(err)) {
+				tr.Err = err
+				return err
+			}
+			if err == nil && entry.IsDir() && strings.EqualFold(entry.Name(), "quarantine") {
+				return filepath.SkipDir
+			}
+		}
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
 			return nil
 		}
 		content, err := os.ReadFile(path)
+		if tr != nil && err != nil {
+			tr.Err = err
+		}
 		if err != nil {
 			return nil
 		}
@@ -305,7 +421,12 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 			rel = path
 		}
 		secs := parseSections(filepath.ToSlash(rel), text, priority)
-		for _, sec := range secs {
+		for i, sec := range secs {
+			if tr != nil {
+				sec.ref = fmt.Sprintf("%s#s%d", sec.path, i+1)
+				tr.Bodies[sec.ref] = sec.body
+				tr.sections[sec.ref] = traceSection{content: sec.content, body: sec.body}
+			}
 			allSections = append(allSections, sec)
 			bmDocs = append(bmDocs, sec.bmDoc)
 		}
@@ -319,6 +440,7 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 	diag.TotalScored = len(allSections)
 	corpus := bm25.NewCorpus(bmDocs)
 	type candidate struct {
+		ref      string
 		content  string
 		path     string
 		score    float64
@@ -335,9 +457,12 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 			Priority:   sec.priority,
 			Admitted:   admitted,
 		})
+		if tr != nil {
+			tr.Candidates[sec.ref] = diag.Candidates[len(diag.Candidates)-1]
+		}
 		if admitted {
 			candidates = append(candidates, candidate{
-				content:  sec.content,
+				ref: sec.ref, content: sec.content,
 				path:     sec.path,
 				score:    score,
 				priority: sec.priority,
@@ -359,7 +484,13 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 		if i >= maxFiles {
 			break
 		}
-		parts = append(parts, limitString(candidate.content, 8*1024))
+		if tr != nil {
+			tr.Ranked = append(tr.Ranked, candidate.ref)
+		}
+		parts = append(parts, limitString(candidate.content, MaxExperienceBytes))
+	}
+	if tr != nil {
+		tr.Display = LongContextReorder(tr.Ranked)
 	}
 	return LongContextReorder(parts), diag
 }
@@ -411,13 +542,16 @@ func isFreshAutoMemory(content string) bool {
 	return strings.Contains(content, `status: "fresh"`) || strings.Contains(content, `status: "auto_promoted"`)
 }
 
-func recentDaily(repoRoot string) []string {
+func recentDaily(repoRoot string, tr *Trace) []string {
 	now := time.Now()
+	if tr != nil {
+		now = tr.Now
+	}
 	paths := []string{
 		filepath.Join(repoRoot, "daily", now.Format("2006-01-02")+".md"),
 		filepath.Join(repoRoot, "daily", now.AddDate(0, 0, -1).Format("2006-01-02")+".md"),
 	}
-	return readExisting(paths...)
+	return readExisting(tr, paths...)
 }
 
 func keywords(task string) []string {
@@ -442,5 +576,17 @@ func limitBytes(value []byte, max int) []byte {
 	out := make([]byte, max)
 	copy(out, value[:max-len(truncated)])
 	copy(out[max-len(truncated):], truncated)
+	return out
+}
+
+// Sections returns annotation bodies without generated breadcrumbs.
+func Sections(root, path, text string) map[string]string {
+	p := experiencePriority(root, filepath.Join(root, path))
+	out := map[string]string{}
+	if p != 2 || isFreshAutoMemory(text) {
+		for i, s := range parseSections(path, text, p) {
+			out[fmt.Sprintf("%s#s%d", path, i+1)] = s.body
+		}
+	}
 	return out
 }

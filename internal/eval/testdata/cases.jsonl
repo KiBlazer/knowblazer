@@ -1,0 +1,5 @@
+{"id": "Q1", "topic": "1", "split": "dev", "scenario": "identifier", "project": "", "query": "orbit A", "accept": [{"ref": "experience/1.md#s1", "evidence": "revision A"}], "forbid": [], "reason": "A variant"}
+{"id": "Q2", "topic": "2", "split": "dev", "scenario": "cross_project", "project": "", "query": "orbit C", "accept": [{"ref": "experience/3.md#s1", "evidence": "revision C"}], "forbid": ["experience/2.md#s1"], "reason": "C excludes B"}
+{"id": "Q3", "topic": "3", "split": "dev", "scenario": "conflict", "project": "", "query": "\u6700\u65b0\u7248\u672c", "accept": [{"ref": "experience/5.md#s1", "evidence": "revision E"}], "forbid": ["experience/2.md#s1"], "reason": "E supersedes B"}
+{"id": "Q4", "topic": "4", "split": "dev", "scenario": "no_answer", "project": "", "query": "zzzzz", "accept": [], "forbid": [], "reason": "unknown term"}
+{"id": "Q5", "topic": "5", "split": "holdout", "scenario": "no_answer", "project": "", "query": "cache export", "accept": [], "forbid": [], "reason": "no export instructions"}

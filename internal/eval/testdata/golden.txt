@@ -1,0 +1,38 @@
+# Knowblazer Recall Pack
+
+Task: orbit
+Generated at: 2026-12-26T12:00:00+08:00
+
+## Tier 1: Mandatory Constraints & Governance
+> Directives in this tier represent mandatory project constraints and developer principles that must be strictly preserved.
+
+### Developer Preferences
+
+_No matching memory found._
+
+## Tier 2: Empirical Reference & Past Cases
+> Heuristics in this tier provide historical troubleshooting patterns and empirical reference lessons to consult, not rigid commands.
+
+### Relevant Experience
+
+orbit cache revision A
+
+orbit cache revision C
+
+orbit cache revision E
+
+orbit cache revision D
+
+orbit cache revision B
+
+### Recent Daily Notes
+
+_No matching memory found._
+
+## Cautions
+
+- This pack excludes inbox and quarantine by default.
+- Tier 1 contains mandatory engineering constraints that must be preserved.
+- Tier 2 provides historical lessons and reference heuristics to consult, not rigid commands.
+- It prioritizes synthesized memory and uses fresh automatic memory as lower-confidence context.
+- Verify commands and secrets before running anything.
