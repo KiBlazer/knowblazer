@@ -292,7 +292,7 @@ func instructionBlock(marker, repoRoot, workspace string) string {
 }
 
 func globalInstructionBlock(marker, repoRoot string) string {
-	return memoryInstructions(marker, repoRoot, "the current `workspace` path")
+	return memoryInstructions(marker, repoRoot, "current `workspace`")
 }
 
 func memoryInstructions(marker, repoRoot, workspaceArg string) string {
@@ -303,11 +303,11 @@ func memoryInstructions(marker, repoRoot, workspaceArg string) string {
 	}
 	return fmt.Sprintf("<!-- %s:START -->\n"+
 		"## Knowblazer Memory\n\n"+
-		"- Before non-trivial coding: call `knowblazer_context` (task, %s).\n"+
-		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s`.\n"+
-		"- Before finishing non-trivial tasks, silently review memory. If writes are permitted, call `knowblazer_remember` only for new, durable engineering knowledge.\n"+
-		"- Never save temporary or recalled facts, secrets, credentials, or customer data.\n"+
-		"- Never read or include `quarantine/`.\n"+
+		"- Non-trivial coding: call `knowblazer_context` with task and %s.\n"+
+		"- MCP unavailable: use `knowblazer recall \"<task>\" --repo %s`.\n"+
+		"- Before finishing non-trivial tasks, silently review and `knowblazer_remember` only new, durable engineering knowledge when permitted.\n"+
+		"- Exclude transient, recalled, sensitive, and customer data.\n"+
+		"- Never access `quarantine/`.\n"+
 		"<!-- %s:END -->\n", marker, workspaceArg, repoRoot, marker)
 }
 

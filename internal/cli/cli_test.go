@@ -1084,7 +1084,7 @@ func TestRunSetupGlobal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
-	if !strings.Contains(string(content), "current `workspace` path") {
+	if !strings.Contains(string(content), "current `workspace`") {
 		t.Fatalf("missing global instructions in AGENTS.md:\n%s", string(content))
 	}
 }
