@@ -191,3 +191,19 @@ func TestMemoryInstructions(t *testing.T) {
 		}
 	}
 }
+
+func TestRecallHomePath(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, tc := range []struct{ path, want string }{
+		{filepath.Join(home, "knowblazer-notes"), "~/knowblazer-notes"},
+		{filepath.Join(home, "custom", "notes"), "~/custom/notes"},
+		{home + "-other/notes", home + "-other/notes"},
+	} {
+		for _, block := range []string{globalInstructionBlock("test", tc.path), codexInstructionBlock(tc.path, "/project")} {
+			if !strings.Contains(block, "knowblazer recall \"<task>\" --repo "+tc.want+"`") {
+				t.Errorf("expected repo %q in %s", tc.want, block)
+			}
+		}
+	}
+}

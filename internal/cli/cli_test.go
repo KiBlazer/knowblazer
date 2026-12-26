@@ -215,7 +215,7 @@ func TestRunStartCanTargetCodex(t *testing.T) {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "KNOWBLAZER-CODEX-SETUP:START") || !strings.Contains(text, "knowblazer_context") || !strings.Contains(text, root) {
+	if !strings.Contains(text, "KNOWBLAZER-CODEX-SETUP:START") || !strings.Contains(text, "knowblazer_context") || !strings.Contains(text, "--repo ~/knowblazer-notes") || strings.Contains(text, home) {
 		t.Fatalf("AGENTS.md missing Codex Knowblazer instructions:\n%s", text)
 	}
 	out := stdout.String()

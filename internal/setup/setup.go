@@ -296,6 +296,11 @@ func globalInstructionBlock(marker, repoRoot string) string {
 }
 
 func memoryInstructions(marker, repoRoot, workspaceArg string) string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if rel, err := filepath.Rel(home, repoRoot); err == nil && filepath.IsLocal(rel) {
+			repoRoot = "~/" + filepath.ToSlash(rel)
+		}
+	}
 	return fmt.Sprintf("<!-- %s:START -->\n"+
 		"## Knowblazer Memory\n\n"+
 		"- Before non-trivial coding: call `knowblazer_context` (task, %s).\n"+
