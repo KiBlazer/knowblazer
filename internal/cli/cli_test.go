@@ -83,7 +83,7 @@ func TestRunStartAutoConfiguresInstalledTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read CLAUDE.md: %v", err)
 	}
-	for _, want := range []string{"knowblazer_context", "knowblazer_remember", "end-of-task memory candidate review", workspace} {
+	for _, want := range []string{"knowblazer_context", "knowblazer_remember", "silently review", workspace} {
 		if !strings.Contains(string(content), want) {
 			t.Fatalf("CLAUDE.md missing %q:\n%s", want, content)
 		}
@@ -93,7 +93,7 @@ func TestRunStartAutoConfiguresInstalledTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
-	for _, want := range []string{"KNOWBLAZER-CODEX-SETUP:START", "knowblazer_context", "knowblazer_remember", "end-of-task memory candidate review", workspace} {
+	for _, want := range []string{"KNOWBLAZER-CODEX-SETUP:START", "knowblazer_context", "knowblazer_remember", "silently review", workspace} {
 		if !strings.Contains(string(agentsContent), want) {
 			t.Fatalf("AGENTS.md missing %q:\n%s", want, agentsContent)
 		}
@@ -701,7 +701,7 @@ func TestRunSetupClaudeUpdatesProject(t *testing.T) {
 		t.Fatalf("read CLAUDE.md: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "KNOWBLAZER-CLAUDE-SETUP:START") || !strings.Contains(text, root) || !strings.Contains(text, workspace) || !strings.Contains(text, "end-of-task memory candidate review") {
+	if !strings.Contains(text, "KNOWBLAZER-CLAUDE-SETUP:START") || !strings.Contains(text, root) || !strings.Contains(text, workspace) || !strings.Contains(text, "silently review") {
 		t.Fatalf("CLAUDE.md missing Knowblazer instructions:\n%s", text)
 	}
 	if !strings.Contains(stdout.String(), "Knowblazer is ready for Claude Code in this project.") {
@@ -804,7 +804,7 @@ func TestRunSetupCodexUpdatesProject(t *testing.T) {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "KNOWBLAZER-CODEX-SETUP:START") || !strings.Contains(text, root) || !strings.Contains(text, workspace) || !strings.Contains(text, "end-of-task memory candidate review") {
+	if !strings.Contains(text, "KNOWBLAZER-CODEX-SETUP:START") || !strings.Contains(text, root) || !strings.Contains(text, workspace) || !strings.Contains(text, "silently review") {
 		t.Fatalf("AGENTS.md missing Knowblazer instructions:\n%s", text)
 	}
 	if !strings.Contains(stdout.String(), "Knowblazer is ready for Codex in this project.") {
@@ -1084,7 +1084,7 @@ func TestRunSetupGlobal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
-	if !strings.Contains(string(content), "Use Knowblazer as the local engineering memory source across all workspaces.") {
+	if !strings.Contains(string(content), "current `workspace` path") {
 		t.Fatalf("missing global instructions in AGENTS.md:\n%s", string(content))
 	}
 }

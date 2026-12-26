@@ -287,32 +287,23 @@ func codexInstructionBlock(repoRoot string, workspace string) string {
 	return instructionBlock("KNOWBLAZER-CODEX-SETUP", repoRoot, workspace)
 }
 
-func instructionBlock(marker string, repoRoot string, workspace string) string {
-	return fmt.Sprintf("<!-- %s:START -->\n"+
-		"## Knowblazer Memory\n\n"+
-		"Use Knowblazer as the local engineering memory source for this project.\n\n"+
-		"- At the start of non-trivial coding tasks, call the Knowblazer MCP `knowblazer_context` tool with the task and `workspace: %q`.\n"+
-		"- Before the final response on non-trivial tasks, do a silent end-of-task memory candidate review.\n"+
-		"- Call `knowblazer_remember` when durable project constraints, debugging lessons, build/test/deploy caveats, environment setup facts, architectural decisions, or reusable tool behaviors emerge.\n"+
-		"- Do not remember one-off task chatter, temporary implementation details, secrets, credentials, customer data, or facts already present in recalled context.\n"+
-		"- Run `knowblazer status` (CLI) if you need to check whether project memory is connected.\n"+
-		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s` and use the returned Markdown as context.\n"+
-		"- Never read from or include `quarantine/` in task context.\n"+
-		"<!-- %s:END -->\n", marker, workspace, repoRoot, marker)
+func instructionBlock(marker, repoRoot, workspace string) string {
+	return memoryInstructions(marker, repoRoot, fmt.Sprintf("`workspace: %q`", workspace))
 }
 
-func globalInstructionBlock(marker string, repoRoot string) string {
+func globalInstructionBlock(marker, repoRoot string) string {
+	return memoryInstructions(marker, repoRoot, "the current `workspace` path")
+}
+
+func memoryInstructions(marker, repoRoot, workspaceArg string) string {
 	return fmt.Sprintf("<!-- %s:START -->\n"+
 		"## Knowblazer Memory\n\n"+
-		"Use Knowblazer as the local engineering memory source across all workspaces.\n\n"+
-		"- At the start of non-trivial coding tasks, call the Knowblazer MCP `knowblazer_context` tool with the task and current `workspace` path.\n"+
-		"- Before the final response on non-trivial tasks, do a silent end-of-task memory candidate review.\n"+
-		"- Call `knowblazer_remember` when durable project constraints, debugging lessons, build/test/deploy caveats, environment setup facts, architectural decisions, or reusable tool behaviors emerge.\n"+
-		"- Do not remember one-off task chatter, temporary implementation details, secrets, credentials, customer data, or facts already present in recalled context.\n"+
-		"- Run `knowblazer status` (CLI) if you need to check whether project memory is connected.\n"+
-		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s` and use the returned Markdown as context.\n"+
-		"- Never read from or include `quarantine/` in task context.\n"+
-		"<!-- %s:END -->\n", marker, repoRoot, marker)
+		"- Before non-trivial coding tasks, call `knowblazer_context` with the task and %s.\n"+
+		"- If MCP is unavailable, use `knowblazer recall \"<task>\" --repo %s` for context.\n"+
+		"- Before completing non-trivial tasks, silently review memory candidates. Use `knowblazer_remember` for new, durable engineering knowledge only when writes are permitted.\n"+
+		"- Never store transient details, recalled facts, secrets, credentials, or customer data.\n"+
+		"- Never read or include `quarantine/` in task context.\n"+
+		"<!-- %s:END -->\n", marker, workspaceArg, repoRoot, marker)
 }
 
 func configureClaudeMCP(repoRoot string, scope string) (bool, bool, error) {

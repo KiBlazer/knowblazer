@@ -37,7 +37,7 @@ func TestCodexGlobal(t *testing.T) {
 		t.Fatalf("read AGENTS.md: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "Use Knowblazer as the local engineering memory source across all workspaces.") {
+	if !strings.Contains(text, "current `workspace` path") {
 		t.Fatalf("AGENTS.md missing global prompt:\n%s", text)
 	}
 
@@ -87,7 +87,7 @@ func TestClaudeGlobal(t *testing.T) {
 		t.Fatalf("read CLAUDE.md: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "Use Knowblazer as the local engineering memory source across all workspaces.") {
+	if !strings.Contains(text, "current `workspace` path") {
 		t.Fatalf("CLAUDE.md missing global prompt:\n%s", text)
 	}
 }
@@ -171,5 +171,23 @@ func TestCodexGlobalPreservesExistingUserRules(t *testing.T) {
 	}
 	if strings.Count(secondStr, "KNOWBLAZER-CODEX-SETUP:START") != 1 {
 		t.Fatalf("multiple setup blocks found:\n%s", secondStr)
+	}
+}
+
+func TestMemoryInstructions(t *testing.T) {
+	const marker = "KNOWBLAZER-CODEX-SETUP"
+	for scope, block := range map[string]string{
+		"global":  globalInstructionBlock(marker, "/notes"),
+		"project": codexInstructionBlock("/notes", "/project"),
+	} {
+		for _, want := range []string{"knowblazer_context", "silently review", "knowblazer_remember", "writes are permitted", "secrets", "customer data", "quarantine/", "knowblazer recall \"<task>\" --repo /notes"} {
+			if !strings.Contains(block, want) {
+				t.Errorf("%s instructions missing %q", scope, want)
+			}
+		}
+		if strings.Contains(block, "current `workspace` path") != (scope == "global") ||
+			strings.Contains(block, `workspace: "/project"`) != (scope == "project") {
+			t.Errorf("wrong workspace in %s instructions: %s", scope, block)
+		}
 	}
 }
