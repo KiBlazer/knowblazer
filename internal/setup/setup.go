@@ -298,11 +298,11 @@ func globalInstructionBlock(marker, repoRoot string) string {
 func memoryInstructions(marker, repoRoot, workspaceArg string) string {
 	return fmt.Sprintf("<!-- %s:START -->\n"+
 		"## Knowblazer Memory\n\n"+
-		"- Before non-trivial coding tasks, call `knowblazer_context` with the task and %s.\n"+
-		"- If MCP is unavailable, use `knowblazer recall \"<task>\" --repo %s` for context.\n"+
-		"- Before completing non-trivial tasks, silently review memory candidates. Use `knowblazer_remember` for new, durable engineering knowledge only when writes are permitted.\n"+
-		"- Never store transient details, recalled facts, secrets, credentials, or customer data.\n"+
-		"- Never read or include `quarantine/` in task context.\n"+
+		"- Before non-trivial coding: call `knowblazer_context` (task, %s).\n"+
+		"- If MCP is unavailable, run `knowblazer recall \"<task>\" --repo %s`.\n"+
+		"- Before finishing non-trivial tasks, silently review memory. If writes are permitted, call `knowblazer_remember` only for new, durable engineering knowledge.\n"+
+		"- Never save temporary or recalled facts, secrets, credentials, or customer data.\n"+
+		"- Never read or include `quarantine/`.\n"+
 		"<!-- %s:END -->\n", marker, workspaceArg, repoRoot, marker)
 }
 
