@@ -15,6 +15,9 @@ import (
 type Result struct {
 	Path      string
 	ScanLevel scan.Level
+	// Issues holds privacy-safe advisory quality findings. Capture still writes
+	// the note unless StrictQuality is enabled.
+	Issues []Issue `json:"issues,omitempty"`
 }
 
 // Options controls where a captured note lands and how it is described.
@@ -24,6 +27,10 @@ type Options struct {
 	// sourcePath; callers that stage content in a temp file should pass a
 	// stable label (e.g. "mcp:remember") so the memory stays traceable.
 	Origin string
+	// StrictQuality rejects captures with quality issues before any target
+	// directory or file is created. The
+	// KNOWBLAZER_CAPTURE_STRICT=1 environment variable enables it for CLI/MCP.
+	StrictQuality bool
 }
 
 func Markdown(repoRoot string, sourcePath string) (Result, error) {
@@ -87,6 +94,14 @@ func markdown(repoRoot string, sourcePath string, opts Options) (Result, error) 
 		origin = sourcePath
 	}
 
+	var issues []Issue
+	if scanResult.Level != scan.High {
+		issues = qualityIssues(repoRoot, content)
+	}
+	if strictQualityEnabled(opts) && len(issues) > 0 {
+		return Result{ScanLevel: scanResult.Level, Issues: issues}, &QualityError{Issues: issues}
+	}
+
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
 		return Result{}, err
 	}
@@ -97,7 +112,7 @@ func markdown(repoRoot string, sourcePath string, opts Options) (Result, error) 
 		return Result{}, err
 	}
 
-	return Result{Path: targetPath, ScanLevel: scanResult.Level}, nil
+	return Result{Path: targetPath, ScanLevel: scanResult.Level, Issues: issues}, nil
 }
 
 func isMarkdown(path string) bool {

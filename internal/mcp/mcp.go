@@ -180,20 +180,12 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 	switch name {
 	case "knowblazer_context":
 		task := stringParam(params, "task")
-		project := stringParam(params, "project")
-		if project == "" {
-			workspace := stringParam(params, "workspace")
-			if workspace == "" {
-				workspace, _ = os.Getwd()
-			}
-			if workspace != "" {
-				if mapped, ok, err := projectmap.Resolve(s.repoRoot, workspace); err == nil && ok {
-					project = mapped
-				}
-			}
-		}
+		resolution := projectmap.ResolveProject(s.repoRoot, projectmap.ResolveOptions{
+			Workspace: stringParam(params, "workspace"),
+			Project:   stringParam(params, "project"),
+		})
 		explain := boolParam(params, "explain")
-		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: project, Explain: explain}, os.Stderr)
+		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: resolution.Project, Explain: explain}, os.Stderr)
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -218,7 +210,7 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		result["project"] = project
 		return ok(id, result)
 	case "knowblazer_status":
-		state, err := status(s.repoRoot, stringParam(params, "workspace"))
+		state, err := status(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -331,6 +323,7 @@ func knownToolDefinitions() map[string]map[string]any {
 		}, []string{"text"}),
 		"knowblazer_status": toolDefinition("knowblazer_status", "Report memory connection, project mapping, and memory counts.", map[string]any{
 			"workspace": workspaceSchema(),
+			"project":   stringSchema("Optional project memory name override."),
 		}, nil),
 		"knowblazer_search": toolDefinition("knowblazer_search", "Search the local memory index.", map[string]any{
 			"query": stringSchema("Search query."),
@@ -390,17 +383,27 @@ func rememberText(repoRoot string, text string) (map[string]any, error) {
 		return nil, err
 	}
 	resultMap := map[string]any{"path": result.Path, "status": "fresh", "scan_level": result.ScanLevel.String()}
+	if len(result.Issues) > 0 {
+		resultMap["issues"] = result.Issues
+	}
 	if consolidated.Count > 0 {
 		resultMap["consolidation"] = map[string]any{"status": "synthesized", "path": consolidated.Path, "count": consolidated.Count}
 	}
 	return resultMap, nil
 }
 
-func status(repoRoot string, workspace string) (map[string]any, error) {
+func status(repoRoot string, workspace string, projectOverride string) (map[string]any, error) {
+	resolution := projectmap.ResolveProject(repoRoot, projectmap.ResolveOptions{
+		Workspace: workspace,
+		Project:   projectOverride,
+	})
+	if resolution.Workspace != "" {
+		workspace = resolution.Workspace
+	}
 	if workspace == "" {
 		workspace, _ = os.Getwd()
 	}
-	project := resolveProject(repoRoot, workspace, "")
+	project := resolution.Project
 	candidates, err := review.List(repoRoot)
 	if err != nil {
 		return nil, err
@@ -435,11 +438,17 @@ func status(repoRoot string, workspace string) (map[string]any, error) {
 			}
 		}
 	}
+	diagnostics := make([]string, 0, len(resolution.Diagnostics))
+	for _, diagnostic := range resolution.Diagnostics {
+		diagnostics = append(diagnostics, diagnostic.Message)
+	}
 	return map[string]any{
 		"repo":                 repoRoot,
 		"project":              project,
+		"project_source":       resolution.Source,
+		"project_diagnostics":  diagnostics,
 		"workspace":            workspace,
-		"project_memory":       projectMemoryState(repoRoot, project),
+		"project_memory":       resolution.ProjectMemory,
 		"configured":           configured,
 		"claude_configured":    configured,
 		"fresh_auto_memories":  freshCount,
@@ -449,38 +458,10 @@ func status(repoRoot string, workspace string) (map[string]any, error) {
 }
 
 func resolveProject(repoRoot string, workspace string, project string) string {
-	if project != "" {
-		return project
-	}
-	if workspace == "" {
-		workspace, _ = os.Getwd()
-	}
-	if workspace == "" {
-		return ""
-	}
-	mapped, ok, err := projectmap.Resolve(repoRoot, workspace)
-	if err != nil || !ok {
-		return ""
-	}
-	return mapped
-}
-
-func projectMemoryState(repoRoot string, project string) string {
-	if project == "" {
-		return "unmapped"
-	}
-	content, err := os.ReadFile(filepath.Join(repoRoot, "projects", project+".md"))
-	if os.IsNotExist(err) {
-		return "missing"
-	}
-	if err != nil {
-		return "unknown"
-	}
-	text := string(content)
-	if strings.Contains(text, "Add what this project is for.") || strings.Contains(text, "Add durable project context here.") {
-		return "scaffold"
-	}
-	return "active"
+	return projectmap.ResolveProject(repoRoot, projectmap.ResolveOptions{
+		Workspace: workspace,
+		Project:   project,
+	}).Project
 }
 
 func boolParam(params map[string]any, name string) bool {

@@ -658,3 +658,34 @@ func TestExplainDoesNotConsumeEvaluationBudget(t *testing.T) {
 		t.Fatal("diagnostics changed evaluation trace")
 	}
 }
+
+func TestGenerateSkipsEmptyProjectTemplate(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	scaffold := "# Demo\n\n## Workspace\n\n- Path: /tmp/demo\n\n## Purpose\n\n- Add what this project is for.\n\n## Durable Constraints\n\n- Add constraints future agents must preserve.\n\n## Operating Notes\n\n- Add recurring debugging, deployment, or environment lessons.\n"
+	project := filepath.Join(root, "projects", "demo.md")
+	if err := os.WriteFile(project, []byte(scaffold), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pack, err := Generate(root, Options{Task: "deploy", Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(pack), "Add what this project is for.") || strings.Contains(string(pack), "- Path: /tmp/demo") {
+		t.Fatalf("recall included empty project template:\n%s", pack)
+	}
+
+	active := scaffold + "\nDeploy requires smoke tests before rollout.\n"
+	if err := os.WriteFile(project, []byte(active), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	pack, err = Generate(root, Options{Task: "deploy", Project: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(pack), "Deploy requires smoke tests before rollout.") {
+		t.Fatalf("recall skipped active project memory:\n%s", pack)
+	}
+}

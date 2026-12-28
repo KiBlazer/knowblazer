@@ -8,8 +8,22 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/knowblazer/knowblazer/internal/projectmap"
 	"github.com/knowblazer/knowblazer/internal/repo"
 )
+
+func TestMain(m *testing.M) {
+	configDir, err := os.MkdirTemp("", "knowblazer-mcp-config-*")
+	if err != nil {
+		panic(err)
+	}
+	if err := os.Setenv("XDG_CONFIG_HOME", configDir); err != nil {
+		panic(err)
+	}
+	code := m.Run()
+	_ = os.RemoveAll(configDir)
+	os.Exit(code)
+}
 
 // newTestRepo builds a memory repo plus a mapped workspace containing
 // project memory, so context and status both have something to resolve.
@@ -225,5 +239,125 @@ func TestServeStatusRecognizesAgentsMD(t *testing.T) {
 	}
 	if configured, _ := statusMap["configured"].(bool); !configured {
 		t.Fatalf("statusMap[configured] = false, want true when AGENTS.md is configured")
+	}
+}
+
+func TestServeContextAndStatusShareFallbackAndExplicitResolution(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(t.TempDir(), "myproj")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "projects", "myproj.md"), []byte("# MyProj\n\nUse alpha workflow.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "projects", "override.md"), []byte("# Override\n\nUse beta workflow.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	input := strings.NewReader(
+		`{"id":1,"method":"knowblazer_context","params":{"task":"workflow","workspace":"` + filepath.ToSlash(workspace) + `"}}` + "\n" +
+			`{"id":2,"method":"knowblazer_context","params":{"task":"workflow","workspace":"` + filepath.ToSlash(workspace) + `","project":"override"}}` + "\n" +
+			`{"id":3,"method":"knowblazer_status","params":{"workspace":"` + filepath.ToSlash(workspace) + `"}}` + "\n",
+	)
+	var output bytes.Buffer
+	if err := ServeWithOptions(root, input, &output, Options{Tools: []string{"all"}}); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("got %d responses: %s", len(lines), output.String())
+	}
+	if !strings.Contains(lines[0], "Use alpha workflow.") {
+		t.Fatalf("fallback project context missing: %s", lines[0])
+	}
+	if !strings.Contains(lines[1], "Use beta workflow.") || strings.Contains(lines[1], "Use alpha workflow.") {
+		t.Fatalf("explicit project override did not win: %s", lines[1])
+	}
+	if !strings.Contains(lines[2], `"project":"myproj"`) && !strings.Contains(lines[2], `"project": "myproj"`) {
+		t.Fatalf("status project mismatch: %s", lines[2])
+	}
+}
+
+func TestServeStatusReportsAmbiguousMapping(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	workspace := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".knowblazer"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	legacy := `{"mappings":[{"path":"` + filepath.ToSlash(workspace) + `","project":"alpha"},{"path":"` + filepath.ToSlash(workspace) + `","project":"beta"}]}`
+	if err := os.WriteFile(filepath.Join(root, ".knowblazer", "projects.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"id":1,"method":"knowblazer_status","params":{"workspace":"` + filepath.ToSlash(workspace) + `"}}` + "\n"
+	var output bytes.Buffer
+	if err := ServeWithOptions(root, strings.NewReader(payload), &output, Options{Tools: []string{"knowblazer_status"}}); err != nil {
+		t.Fatal(err)
+	}
+	var resp Response
+	if err := json.Unmarshal(output.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	statusMap, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected result: %#v", resp.Result)
+	}
+	if statusMap["project_source"] != "ambiguous" {
+		t.Fatalf("project_source = %#v", statusMap["project_source"])
+	}
+	diagnostics, _ := statusMap["project_diagnostics"].([]any)
+	if len(diagnostics) == 0 || !strings.Contains(diagnostics[0].(string), "ambiguous") {
+		t.Fatalf("missing ambiguous diagnostic: %#v", statusMap)
+	}
+}
+
+func TestServeResolvesLinkedWorktreeMapping(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	if err := repo.Init(root); err != nil {
+		t.Fatal(err)
+	}
+	mainRoot := filepath.Join(t.TempDir(), "main-repo")
+	worktree := filepath.Join(t.TempDir(), "wt")
+	worktreeChild := filepath.Join(worktree, "src")
+	gitDir := filepath.Join(mainRoot, ".git", "worktrees", "wt")
+	if err := os.MkdirAll(gitDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(worktreeChild, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gitDir, "commondir"), []byte("../..\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(worktree, ".git"), []byte("gitdir: "+gitDir+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "projects", "mainproj.md"), []byte("# Main\n\nMain project context.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := projectmap.Set(root, mainRoot, "mainproj"); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"id":1,"method":"knowblazer_context","params":{"task":"context","workspace":"` + filepath.ToSlash(worktreeChild) + `"}}` + "\n"
+	var output bytes.Buffer
+	if err := Serve(root, strings.NewReader(payload), &output); err != nil {
+		t.Fatal(err)
+	}
+	var resp Response
+	if err := json.Unmarshal(output.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	text, _ := resp.Result.(string)
+	if !strings.Contains(text, "Main project context.") {
+		t.Fatalf("linked worktree context missing main project: %#v", resp)
 	}
 }

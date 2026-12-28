@@ -183,7 +183,10 @@ func workspaceAbs(workspace string) (string, error) {
 }
 
 func EnsureProjectFile(repoRoot string, project string, workspace string) error {
-	path := filepath.Join(repoRoot, "projects", project+".md")
+	path, err := projectmap.ProjectFile(repoRoot, project)
+	if err != nil {
+		return err
+	}
 	title := strings.TrimSpace(project)
 	if title == "" {
 		title = "Project"

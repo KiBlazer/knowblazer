@@ -1088,3 +1088,259 @@ func TestRunSetupGlobal(t *testing.T) {
 		t.Fatalf("missing global instructions in AGENTS.md:\n%s", string(content))
 	}
 }
+
+func TestRunRecallWorkspaceOverrideExplicitAndTemplateFiltering(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	child := filepath.Join(workspace, "src")
+	if err := os.MkdirAll(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"setup", root, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "set", "app", "--path", workspace, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project set code = %d, stderr = %s", code, stderr.String())
+	}
+
+	// The setup-generated scaffold must not pollute recall.
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"recall", "deploy", "--workspace", child, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("recall code = %d, stderr = %s", code, stderr.String())
+	}
+	if strings.Contains(stdout.String(), "Add what this project is for.") || strings.Contains(stdout.String(), "- Path: "+workspace) {
+		t.Fatalf("recall included empty project template:\n%s", stdout.String())
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "projects", "app.md"), []byte("# App\n\nApp deployment requires smoke tests.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "projects", "override.md"), []byte("# Override\n\nOverride workflow uses canary deploy.\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"recall", "deploy", "--workspace", child, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("recall active code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "App deployment requires smoke tests.") {
+		t.Fatalf("recall missing mapped project from --workspace:\n%s", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"recall", "deploy", "--workspace", child, "--project", "override", "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("recall override code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Override workflow uses canary deploy.") || strings.Contains(stdout.String(), "App deployment requires smoke tests.") {
+		t.Fatalf("recall explicit --project did not override mapping:\n%s", stdout.String())
+	}
+}
+
+func TestRunProjectExplainResolutionSourcesAndDiagnostics(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	workspace := filepath.Join(t.TempDir(), "workspace")
+	if err := os.MkdirAll(workspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"setup", root, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "set", "app", "--path", workspace, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project set code = %d, stderr = %s", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "explain", "--workspace", workspace, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project explain code = %d, stderr = %s", code, stderr.String())
+	}
+	out := stdout.String()
+	for _, want := range []string{"Workspace:", "Project: app", "Source: mapping", "Mapping:", "Project memory: scaffold", "Diagnostics: none"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("project explain missing %q:\n%s", want, out)
+		}
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "explain", "--workspace", workspace, "--project", "override", "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project explain explicit code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "Source: explicit") || !strings.Contains(stdout.String(), "Project: override") {
+		t.Fatalf("project explain explicit output:\n%s", stdout.String())
+	}
+
+	// Stale workspace path after mapping still resolves but reports a diagnostic.
+	if err := os.RemoveAll(workspace); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "explain", "--workspace", workspace, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project explain stale code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "stale") {
+		t.Fatalf("project explain missing stale diagnostic:\n%s", stdout.String())
+	}
+
+	// Nested Git boundary: an outer mapping does not leak into a nested repo.
+	boundedRoot := filepath.Join(t.TempDir(), "bounded-memory")
+	outer := filepath.Join(t.TempDir(), "outer")
+	nested := filepath.Join(outer, "nested")
+	nestedChild := filepath.Join(nested, "src")
+	if err := os.MkdirAll(nestedChild, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(nested, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"setup", boundedRoot, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup bounded code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "set", "outerproj", "--path", outer, "--repo", boundedRoot}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project set outer code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "explain", "--workspace", nestedChild, "--repo", boundedRoot}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project explain nested code = %d, stderr = %s", code, stderr.String())
+	}
+	out = stdout.String()
+	if !strings.Contains(out, "Project: nested") || !strings.Contains(out, "Source: git-fallback") || !strings.Contains(out, "Git root:") {
+		t.Fatalf("nested git boundary explain:\n%s", out)
+	}
+
+	// Ambiguous duplicate mappings fall back safely and are diagnosed.
+	ambiguousRoot := filepath.Join(t.TempDir(), "ambiguous-memory")
+	ambiguousWorkspace := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(ambiguousWorkspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"setup", ambiguousRoot, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup ambiguous code = %d, stderr = %s", code, stderr.String())
+	}
+	mappingPath := filepath.ToSlash(ambiguousWorkspace)
+	legacy := `{"mappings":[{"path":"` + mappingPath + `","project":"alpha"},{"path":"` + mappingPath + `","project":"beta"}]}`
+	if err := os.WriteFile(filepath.Join(ambiguousRoot, ".knowblazer", "projects.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "explain", "--workspace", ambiguousWorkspace, "--repo", ambiguousRoot}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project explain ambiguous code = %d, stderr = %s", code, stderr.String())
+	}
+	out = stdout.String()
+	if !strings.Contains(out, "Source: ambiguous") || !strings.Contains(out, "ambiguous") || !strings.Contains(out, "Project: none") {
+		t.Fatalf("ambiguous project explain:\n%s", out)
+	}
+}
+
+func TestRunDoctorProjectsReportsMappings(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	workspace := filepath.Join(t.TempDir(), "missing-workspace")
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"setup", root, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"doctor", "projects", "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor projects empty code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "OK  project-mappings") {
+		t.Fatalf("doctor projects empty output:\n%s", stdout.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"project", "set", "app", "--path", workspace, "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("project set code = %d, stderr = %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"doctor", "projects", "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor projects stale code = %d, stderr = %s", code, stderr.String())
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "WARN  project-stale") || !strings.Contains(out, "stale") || !strings.Contains(out, "WARN  project-template") {
+		t.Fatalf("doctor projects stale/template output:\n%s", out)
+	}
+
+	ambiguousRoot := filepath.Join(t.TempDir(), "ambiguous-memory")
+	ambiguousWorkspace := filepath.Join(t.TempDir(), "app")
+	if err := os.MkdirAll(ambiguousWorkspace, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"setup", ambiguousRoot, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup ambiguous code = %d, stderr = %s", code, stderr.String())
+	}
+	mappingPath := filepath.ToSlash(ambiguousWorkspace)
+	legacy := `{"mappings":[{"path":"` + mappingPath + `","project":"alpha"},{"path":"` + mappingPath + `","project":"beta"}]}`
+	if err := os.WriteFile(filepath.Join(ambiguousRoot, ".knowblazer", "projects.json"), []byte(legacy), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"doctor", "projects", "--repo", ambiguousRoot}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor projects ambiguous code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "WARN  project-ambiguous") || !strings.Contains(stdout.String(), "ambiguous") {
+		t.Fatalf("doctor projects ambiguous output:\n%s", stdout.String())
+	}
+
+	// Full doctor includes project checks.
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"doctor", "--repo", root}, &stdout, &stderr); code != 0 {
+		t.Fatalf("doctor full code = %d, stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "project-mappings") {
+		t.Fatalf("full doctor missing project checks:\n%s", stdout.String())
+	}
+}
+
+func TestRunDoctorProjectsFailsOnCorruptMappingStore(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "memory")
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"setup", root, "--skip-mcp"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("setup code = %d, stderr = %s", code, stderr.String())
+	}
+	if err := os.WriteFile(filepath.Join(root, ".knowblazer", "projects.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"doctor", "projects", "--repo", root}, &stdout, &stderr); code != 1 {
+		t.Fatalf("doctor projects corrupt code = %d, want 1; stderr = %s", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "FAIL  project-mappings") {
+		t.Fatalf("doctor projects corrupt output:\n%s", stdout.String())
+	}
+}
+
+func TestProjectResolvePlainName(t *testing.T) {
+	root := setupGovernRepo(t)
+	var out, log bytes.Buffer
+	if code := Run([]string{"project", "resolve", "--repo", root, "--project", "alpha"}, &out, &log); code != 0 || out.String() != "alpha\n" {
+		t.Fatalf("%d %q %q", code, out.String(), log.String())
+	}
+	out.Reset()
+	if code := Run([]string{"project", "resolve", "--repo", root, "--project", "../bad"}, &out, &log); code != 1 || out.Len() != 0 {
+		t.Fatal("invalid name resolved")
+	}
+}

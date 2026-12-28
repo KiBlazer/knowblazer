@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/knowblazer/knowblazer/internal/bm25"
+	"github.com/knowblazer/knowblazer/internal/projectmap"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
 
@@ -143,7 +144,11 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	))
 
 	if opts.Project != "" {
-		writeSection(&out, "Project Context", readExisting(tr, filepath.Join(repoRoot, "projects", opts.Project+".md")))
+		path, err := projectmap.ProjectFile(repoRoot, opts.Project)
+		if err != nil {
+			return nil, err
+		}
+		writeSection(&out, "Project Context", readProjectContext(tr, path))
 	}
 
 	fmt.Fprintln(&out, "## Tier 2: Empirical Reference & Past Cases")
@@ -239,6 +244,17 @@ func writeSection(out *bytes.Buffer, title string, parts []string) {
 		fmt.Fprintln(out, part)
 		fmt.Fprintln(out)
 	}
+}
+
+func readProjectContext(tr *Trace, path string) []string {
+	content, err := os.ReadFile(path)
+	if tr != nil && err != nil && !os.IsNotExist(err) {
+		tr.Err = err
+	}
+	if err != nil || projectmap.IsTemplateProjectContent(string(content)) {
+		return nil
+	}
+	return []string{limitString(string(content), 8*1024)}
 }
 
 func readExisting(tr *Trace, paths ...string) []string {

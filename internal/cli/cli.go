@@ -61,6 +61,8 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 		return runMemory(args[1:], stdout, stderr)
 	case "daily":
 		return runDaily(args[1:], stdout, stderr)
+	case "govern":
+		return runGovern(args[1:], stdout, stderr)
 	case "project":
 		return runProject(args[1:], stdout, stderr)
 	case "doctor":
@@ -414,6 +416,7 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 				fmt.Fprintf(stderr, "sensitive content detected; saved to quarantine: %s\n", result.Path)
 				return 1
 			}
+			reportIssues(stderr, result)
 			fmt.Fprintf(stdout, "Remembered to fresh memory: %s\n", result.Path)
 			if !autoConsolidate(repoRoot, stdout, stderr) {
 				return 1
@@ -422,7 +425,7 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 
-	path, err := rememberText(repoRoot, text)
+	path, err := rememberText(repoRoot, text, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "remember failed: %v\n", err)
 		return 1
@@ -434,7 +437,13 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
-func rememberText(repoRoot string, text string) (string, error) {
+func reportIssues(w io.Writer, result capture.Result) {
+	for _, issue := range result.Issues {
+		fmt.Fprintf(w, "capture %s: %s\n", issue.Code, issue.Reason)
+	}
+}
+
+func rememberText(repoRoot string, text string, stderr io.Writer) (string, error) {
 	if text == "" {
 		return "", fmt.Errorf("memory text is empty")
 	}
@@ -458,6 +467,7 @@ func rememberText(repoRoot string, text string) (string, error) {
 	if result.ScanLevel == scan.High {
 		return "", fmt.Errorf("sensitive content detected; saved to quarantine: %s", result.Path)
 	}
+	reportIssues(stderr, result)
 	return result.Path, nil
 }
 
@@ -479,7 +489,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		task = strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
 	}
 	if task == "" {
-		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--output <file>] [--explain] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -488,22 +498,23 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 
-	project := flagValue(args, "--project")
-	if project == "" {
-		if cwd, err := os.Getwd(); err == nil {
-			if mapped, ok, err := projectmap.Resolve(repoRoot, cwd); err == nil && ok {
-				project = mapped
-			} else {
-				project = inferProjectName(cwd)
-			}
-		}
+	workspace := flagValue(args, "--workspace")
+	if workspace == "" {
+		workspace = flagValue(args, "--path")
+	}
+	resolution := projectmap.ResolveProject(repoRoot, projectmap.ResolveOptions{
+		Workspace: workspace,
+		Project:   flagValue(args, "--project"),
+	})
+	for _, diagnostic := range resolution.Diagnostics {
+		fmt.Fprintf(stderr, "warning: %s\n", diagnostic.Message)
 	}
 
 	output := flagValue(args, "--output")
 	explain := hasFlag(args, "--explain")
 	pack, err := recall.GenerateTrialAware(repoRoot, recall.Options{
 		Task:    task,
-		Project: project,
+		Project: resolution.Project,
 		Explain: explain,
 	}, stderr)
 	if err != nil {
@@ -528,21 +539,21 @@ func runStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "Knowblazer repo not found. Run `knowblazer setup`, pass --repo, or set KNOWBLAZER_REPO.")
 		return 2
 	}
-	workspace := flagValue(args, "--path")
+	workspace := flagValue(args, "--workspace")
 	if workspace == "" {
+		workspace = flagValue(args, "--path")
+	}
+	resolution := projectmap.ResolveProject(repoRoot, projectmap.ResolveOptions{
+		Workspace: workspace,
+		Project:   flagValue(args, "--project"),
+	})
+	if resolution.Workspace != "" {
+		workspace = resolution.Workspace
+	} else if workspace == "" {
 		workspace, _ = os.Getwd()
 	}
-
-	project := ""
-	isAutoInferred := false
-	if workspace != "" {
-		if mapped, ok, err := projectmap.Resolve(repoRoot, workspace); err == nil && ok {
-			project = mapped
-		} else {
-			project = inferProjectName(workspace)
-			isAutoInferred = true
-		}
-	}
+	project := resolution.Project
+	isAutoInferred := resolution.Source != "mapping" && resolution.Source != "explicit"
 
 	fmt.Fprintf(stdout, "Memory repo: %s\n", repoRoot)
 	if project != "" {
@@ -551,10 +562,13 @@ func runStatus(args []string, stdout io.Writer, stderr io.Writer) int {
 		} else {
 			fmt.Fprintf(stdout, "Project: %s\n", project)
 		}
-		fmt.Fprintf(stdout, "Project memory: %s\n", projectMemoryState(repoRoot, project))
+		fmt.Fprintf(stdout, "Project memory: %s\n", resolution.ProjectMemory)
 	} else {
 		fmt.Fprintln(stdout, "Project: not mapped")
 		fmt.Fprintln(stdout, "Project memory: unmapped")
+	}
+	for _, diagnostic := range resolution.Diagnostics {
+		fmt.Fprintf(stdout, "Project diagnostic: %s\n", diagnostic.Message)
 	}
 
 	// Check Claude instructions
@@ -866,6 +880,7 @@ func runMemory(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintf(stdout, "Moved to quarantine: %s\n", result.Path)
 			return 1
 		}
+		reportIssues(stderr, result)
 		fmt.Fprintf(stdout, "Captured to inbox: %s\n", result.Path)
 		return 0
 
@@ -961,9 +976,9 @@ func runProject(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 
-	workspace := flagValue(projectArgs, "--path")
+	workspace := flagValue(projectArgs, "--workspace")
 	if workspace == "" {
-		workspace, _ = os.Getwd()
+		workspace = flagValue(projectArgs, "--path")
 	}
 
 	switch action {
@@ -978,7 +993,55 @@ func runProject(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 		return 0
 
+	case "resolve", "explain":
+		if workspace == "" {
+			if values := nonFlagArgs(projectArgs); len(values) > 0 {
+				workspace = values[0]
+			}
+		}
+		resolution := projectmap.ResolveProject(repoRoot, projectmap.ResolveOptions{
+			Workspace: workspace,
+			Project:   flagValue(projectArgs, "--project"),
+		})
+		if action == "resolve" {
+			if resolution.Project == "" || resolution.ProjectMemory == "invalid" {
+				fmt.Fprintln(stderr, "project unresolved, run project explain")
+				return 1
+			}
+			fmt.Fprintln(stdout, resolution.Project)
+			return 0
+		}
+		fmt.Fprintf(stdout, "Workspace: %s\n", resolution.Workspace)
+		if resolution.Project != "" {
+			fmt.Fprintf(stdout, "Project: %s\n", resolution.Project)
+		} else {
+			fmt.Fprintln(stdout, "Project: none")
+		}
+		fmt.Fprintf(stdout, "Source: %s\n", resolution.Source)
+		if resolution.MappingPath != "" {
+			fmt.Fprintf(stdout, "Mapping: %s -> %s\n", resolution.MappingPath, resolution.Project)
+		}
+		if resolution.GitRoot != "" {
+			fmt.Fprintf(stdout, "Git root: %s\n", resolution.GitRoot)
+		}
+		if resolution.MainWorktree != "" {
+			fmt.Fprintf(stdout, "Worktree: %s\n", resolution.MainWorktree)
+		}
+		fmt.Fprintf(stdout, "Project memory: %s\n", resolution.ProjectMemory)
+		if len(resolution.Diagnostics) == 0 {
+			fmt.Fprintln(stdout, "Diagnostics: none")
+		} else {
+			fmt.Fprintln(stdout, "Diagnostics:")
+			for _, diagnostic := range resolution.Diagnostics {
+				fmt.Fprintf(stdout, "  %s: %s\n", diagnostic.Code, diagnostic.Message)
+			}
+		}
+		return 0
+
 	case "set":
+		if workspace == "" {
+			workspace, _ = os.Getwd()
+		}
 		nonFlags := nonFlagArgs(projectArgs)
 		if len(nonFlags) != 1 {
 			fmt.Fprintln(stderr, "usage: knowblazer project set <name> [--path <dir>]")
@@ -997,6 +1060,9 @@ func runProject(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 0
 
 	case "clear":
+		if workspace == "" {
+			workspace, _ = os.Getwd()
+		}
 		if err := projectmap.Clear(repoRoot, workspace); err != nil {
 			fmt.Fprintf(stderr, "project clear failed: %v\n", err)
 			return 1
@@ -1005,7 +1071,7 @@ func runProject(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 0
 
 	default:
-		fmt.Fprintln(stderr, "usage: knowblazer project <list|set|clear> [args]")
+		fmt.Fprintln(stderr, "usage: knowblazer project <list|set|clear|resolve|explain> [args]")
 		return 2
 	}
 }
@@ -1020,14 +1086,53 @@ func runDoctor(args []string, stdout io.Writer, stderr io.Writer) int {
 			return 2
 		}
 	}
+	projectOnly := false
+	if values := nonFlagArgs(args); len(values) > 0 && values[0] == "projects" {
+		projectOnly = true
+	}
+	if projectOnly {
+		if printProjectAudit(repoRoot, stdout) {
+			return 1
+		}
+		return 0
+	}
 	report := doctor.Run(repoRoot)
 	for _, check := range report.Checks {
 		fmt.Fprintf(stdout, "%s  %s  %s\n", doctorStatusString(check.Status), check.Name, check.Message)
 	}
-	if report.HasFailures() {
+	projectFailure := printProjectAudit(repoRoot, stdout)
+	if report.HasFailures() || projectFailure {
 		return 1
 	}
 	return 0
+}
+
+func printProjectAudit(repoRoot string, stdout io.Writer) bool {
+	mappings, listErr := projectmap.List(repoRoot)
+	if listErr != nil {
+		fmt.Fprintf(stdout, "FAIL  project-mappings  could not read project mappings: %v\n", listErr)
+		return true
+	}
+	if len(mappings) == 0 {
+		fmt.Fprintln(stdout, "OK  project-mappings  no project mappings configured")
+		return false
+	}
+	fmt.Fprintf(stdout, "OK  project-mappings  %d mapping(s) configured\n", len(mappings))
+	issues, err := projectmap.Audit(repoRoot)
+	if err != nil {
+		fmt.Fprintf(stdout, "FAIL  project-mappings  could not audit project mappings: %v\n", err)
+		return true
+	}
+	failed := false
+	for _, issue := range issues {
+		status := "WARN"
+		if issue.Severity == "fail" {
+			status = "FAIL"
+			failed = true
+		}
+		fmt.Fprintf(stdout, "%s  project-%s  %s\n", status, issue.Code, issue.Message)
+	}
+	return failed
 }
 
 func runBackup(args []string, stdout io.Writer, stderr io.Writer) int {
@@ -1149,8 +1254,9 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Management:")
 	fmt.Fprintln(w, "  memory      Manage memories (list|review|promote|reject|consolidate|search|capture)")
 	fmt.Fprintln(w, "  daily       View and manage daily work logs (show|add)")
-	fmt.Fprintln(w, "  project     Manage workspace-to-project mappings (list|set|clear)")
-	fmt.Fprintln(w, "  doctor      Diagnose memory repo integrity and secrets")
+	fmt.Fprintln(w, "  govern      Review experience lifecycle and cross-day duplicates (read only)")
+	fmt.Fprintln(w, "  project     Manage workspace-to-project mappings (list|set|clear|resolve|explain)")
+	fmt.Fprintln(w, "  doctor      Diagnose memory repo integrity and secrets (projects for mappings)")
 	fmt.Fprintln(w, "  backup      Encrypted archive creation and restoration (create|restore)")
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "System:")
@@ -1276,28 +1382,7 @@ func hasFlag(args []string, name string) bool {
 }
 
 func inferProjectName(workspace string) string {
-	if root, ok := gitRoot(workspace); ok {
-		return filepath.Base(root)
-	}
-	abs, err := filepath.Abs(workspace)
-	if err != nil {
-		return filepath.Base(filepath.Clean(workspace))
-	}
-	return filepath.Base(abs)
-}
-
-func gitRoot(workspace string) (string, bool) {
-	cmd := exec.Command("git", "rev-parse", "--show-toplevel")
-	cmd.Dir = filepath.Clean(workspace)
-	output, err := cmd.Output()
-	if err != nil {
-		return "", false
-	}
-	root := strings.TrimSpace(string(output))
-	if root == "" {
-		return "", false
-	}
-	return root, true
+	return projectmap.InferProjectName(workspace)
 }
 
 func flagTakesValue(name string) bool {
@@ -1314,22 +1399,4 @@ func discoverRepo() (string, error) {
 		EnvRepo:     os.Getenv("KNOWBLAZER_REPO"),
 		DefaultRepo: filepath.Join(os.Getenv("HOME"), "knowblazer-notes"),
 	})
-}
-
-func projectMemoryState(repoRoot string, project string) string {
-	if project == "" {
-		return "unmapped"
-	}
-	content, err := os.ReadFile(filepath.Join(repoRoot, "projects", project+".md"))
-	if os.IsNotExist(err) {
-		return "missing"
-	}
-	if err != nil {
-		return "unknown"
-	}
-	text := string(content)
-	if strings.Contains(text, "Add what this project is for.") || strings.Contains(text, "Add durable project context here.") {
-		return "scaffold"
-	}
-	return "active"
 }
