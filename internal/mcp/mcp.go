@@ -184,8 +184,20 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 			Workspace: stringParam(params, "workspace"),
 			Project:   stringParam(params, "project"),
 		})
-		explain := boolParam(params, "explain")
-		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: resolution.Project, Explain: explain, History: boolParam(params, "history")}, os.Stderr)
+		evidence := strings.TrimSpace(stringParam(params, "evidence"))
+		if _, provided := params["evidence"]; provided && evidence == "" {
+			return fail(id, "evidence requires a reference ID")
+		}
+		if value, ok := params["brief"]; ok {
+			if _, valid := value.(bool); !valid {
+				return fail(id, "brief must be boolean")
+			}
+		}
+		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{
+			Task: task, Project: resolution.Project,
+			Explain: boolParam(params, "explain"), History: boolParam(params, "history"),
+			Brief: boolParam(params, "brief"), Evidence: evidence,
+		}, os.Stderr)
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -319,6 +331,8 @@ func (s *Server) toolDefinitions() []map[string]any {
 func knownToolDefinitions() map[string]map[string]any {
 	return map[string]map[string]any{
 		"knowblazer_context": toolDefinition("knowblazer_context", "Pull task context (governance plus relevant memory) for a coding task. Call before non-trivial work.", map[string]any{
+			"brief":     map[string]any{"type": "boolean", "description": "Show one short preview and ranked reference IDs."},
+			"evidence":  stringSchema("Expand an ID from brief mode with the same task, history and project."),
 			"history":   map[string]any{"type": "boolean", "description": "Include superseded and withdrawn records for historical investigation."},
 			"task":      stringSchema("Task description to build context for."),
 			"project":   stringSchema("Optional project memory name."),

@@ -31,6 +31,8 @@ type Options struct {
 	MinScore   float64
 	Explain    bool
 	History    bool
+	Brief      bool
+	Evidence   string
 	Experiment *ExperimentConfig
 	Match      *MatchConfig
 }
@@ -132,6 +134,15 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 		}
 	}
 
+	compact := opts.Brief || opts.Evidence != ""
+	if compact {
+		if opts.Explain || opts.Brief && opts.Evidence != "" {
+			return nil, errors.New("brief, evidence and explain are mutually exclusive")
+		}
+		if tr == nil {
+			tr = newTrace(now)
+		}
+	}
 	var out bytes.Buffer
 	fmt.Fprintln(&out, "# Knowblazer Recall Pack")
 	fmt.Fprintln(&out)
@@ -143,17 +154,22 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	fmt.Fprintln(&out, "> Directives in this tier represent mandatory project constraints and developer principles that must be strictly preserved.")
 	fmt.Fprintln(&out)
 
-	writeSection(&out, "Developer Preferences", readExisting(tr,
+	required := readExisting(tr,
 		filepath.Join(repoRoot, "profile", "preferences.md"),
 		filepath.Join(repoRoot, "profile", "decision-principles.md"),
-	))
+	)
+	writeSection(&out, "Developer Preferences", required)
 
 	if opts.Project != "" {
 		path, err := projectmap.ProjectFile(repoRoot, opts.Project)
 		if err != nil {
 			return nil, err
 		}
-		writeSection(&out, "Project Context", readProjectContext(tr, path))
+		projectParts := readProjectContext(tr, path)
+		writeSection(&out, "Project Context", projectParts)
+		if compact {
+			required = append(required, projectParts...)
+		}
 	}
 
 	fmt.Fprintln(&out, "## Tier 2: Empirical Reference & Past Cases")
@@ -165,6 +181,12 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 		minScore = DefaultMinScore
 	}
 	experience, diag := relevantExperience(repoRoot, task, opts.Project, opts.History, TopK, minScore, opts.Experiment, opts.Match, tr)
+	if compact {
+		if tr.Err != nil {
+			return nil, errors.New("brief recall input unavailable")
+		}
+		return briefPack(opts, tr, required)
+	}
 	start := out.Len() + len("### Relevant Experience\n\n")
 	writeSection(&out, "Relevant Experience", experience)
 

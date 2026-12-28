@@ -37,3 +37,24 @@ CLI or MCP server. Their execution policies never grant access to a checkout.
 
 Before tagging a release run the CI commands, `go test -race ./...`, and check
 that removing the trial environment variable restores default retrieval.
+
+## Optional compact delivery
+
+```sh
+knowblazer recall "check deployment prerequisites" --project atlas --brief
+knowblazer recall "check deployment prerequisites" --project atlas --evidence "$ID"
+```
+
+Set `ID` to a bracketed reference from the first command, without
+the brackets. MCP `knowblazer_context` accepts the same task and project with
+`brief: true`, then `evidence: "<id>"` on a separate call. Use the same history
+setting. A changed, out-of-scope or no longer ranked record cannot be fetched
+by reference. No caller-supplied path is opened by this interface.
+
+Compact mode retains preferences, principles and project context within their
+existing file limits. It omits daily notes and lists ranked references. Only
+the top record gets a preview, capped at 640 bytes plus a truncation marker,
+when at least half of the unique query terms occur in its body. This is a
+display rule, not an answerability score. Check full evidence before acting
+on a partial excerpt. Expansion includes a single section within the pack
+budget. Use ordinary recall for the normal context or diagnostics.
