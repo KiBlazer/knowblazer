@@ -41,3 +41,19 @@ func TestHelpBeforeSideEffects(t *testing.T) {
 		}
 	}
 }
+
+// A bare "help" can be a project name, including during a real setup.
+func TestSetupAllowsProjectNamedHelp(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	root := filepath.Join(home, "repo")
+	var out, errs bytes.Buffer
+	args := []string{"setup", "codex", "--skip-mcp", "--repo", root, "--path", home, "--project", "help"}
+	if code := Run(args, &out, &errs); code != 0 {
+		t.Fatalf("setup exit %d: %s", code, errs.String())
+	}
+	if _, err := os.Stat(filepath.Join(root, "projects", "help.md")); err != nil {
+		t.Fatal(err)
+	}
+}

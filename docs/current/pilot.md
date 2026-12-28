@@ -27,3 +27,24 @@ Review by project and task class. Report paired gains and losses and variability
 ## Engineering checks
 
 Before distribution, run the repository CI checks and the race suite. Verify ordinary notes, daily notes, typed records, project isolation, duplicate ties, required context, stale evidence and rollback. Verify that no private pilot data, model credentials or experiment binaries are included. Leave the trial environment variable unset. Release tags and installation are separate operator actions.
+
+## Release preparation pilot, 2026-12-28
+
+Two new maintenance tasks used separate copies of the same checkout. The first fixed setup help writing configuration. The second fixed updater help initiating a release check. Both failed the new tests before editing. Pi used DeepSeek-Flash with high reasoning, 12 tool calls per attempt, one attempt per cell and offline shell commands. The task order was setup then update. The arms ran concurrently within a task. A freshly written example decision described the known setup failure. The update query had no matching precedent. No expansion tool was available. Repeated source inspections were not scored.
+
+|Task|Optional mode|Bytes|Total tokens|Focused test|Independent review|
+|---|---|---:|---:|---|---|
+|Setup|Empty|0|42,518|Pass|Intercepted a project named `help`|
+|Setup|Pointer|127|35,721|Pass|Misidentified the positional repository as a workspace|
+|Setup|Selective|558|41,488|Pass|Clarified the positional path and MCP scope|
+|Update|Empty|0|17,992|Pass|No issue identified|
+|Update|Pointer|0|13,611|Pass|No issue identified|
+|Update|Selective|0|16,965|Pass|No issue identified|
+
+The extra project-name check passed on the original implementation and both memory-assisted patches. It failed on the empty setup patch. The merged fixes use the reviewed selective variants. The updater received identical input in all arms and still differed by 4,381 tokens. Treat these figures as observations. No default change is justified by this single-project sample.
+
+## Preview checklist
+
+Local rehearsal used the release naming convention with a temporary preview version. The six Linux, Darwin and Windows archives for amd64 and arm64 were built manually and extracted with the updater. Checks included SHA-256, executable architecture, disabled CGO, stripped build paths and the absence of local pilot paths. Only Linux amd64 ran natively. Ordinary, daily and typed capture worked in a disposable repository. The installed v0.3.9 binary read a new typed record without changing file hashes. This covers read-only fallback. Restore a repository backup before relying on legacy write or consolidation behavior.
+
+Before tagging, review the complete diff from v0.3.9, confirm CI on the intended commit, and check the actual GoReleaser archives and checksums before recommending installation. Keep the old executable and a backup of memory and tool configuration. Use the new executable by explicit path for help checks. Older setup and update commands can perform real work even with help flags.
