@@ -344,7 +344,7 @@ func TestEvaluatorIdentityIsTruthfulAndTraceable(t *testing.T) {
 	if err := json.Unmarshal(out, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Schema != "1" || r.Scoring != "1" || r.Algorithm != "9024662" || r.Evaluator == "" || r.Evaluator == r.Algorithm {
+	if r.Schema != "1" || r.Scoring != "1" || r.Algorithm != "9024662+scope-v1" || r.Evaluator == "" || r.Evaluator == r.Algorithm {
 		t.Fatalf("versions not distinguished: %+v", r.Conditions)
 	}
 }

@@ -230,12 +230,12 @@ func (c *MatchConfig) Algorithm(gateB28 bool) string {
 		suffix += "-supersession-v1"
 	}
 	if c.Corrections {
-		return fmt.Sprintf("P0-05-%s-%s-correction-v1", c.Hash()[:16], suffix)
+		return fmt.Sprintf("P0-05-scope-v1-%s-%s-correction-v1", c.Hash()[:16], suffix)
 	}
 	if c.SourceOrder != "" {
-		return fmt.Sprintf("P0-04-%s-%s-%s-v1", c.Hash()[:16], suffix, c.SourceOrder)
+		return fmt.Sprintf("P0-04-scope-v1-%s-%s-%s-v1", c.Hash()[:16], suffix, c.SourceOrder)
 	}
-	return fmt.Sprintf("P0-03-%s-%s", c.Hash()[:16], suffix)
+	return fmt.Sprintf("P0-03-scope-v1-%s-%s", c.Hash()[:16], suffix)
 }
 
 // MechanismsList returns enabled mechanism names in fixed order.

@@ -9,7 +9,7 @@ const (
 	ReportSchema      = "1"
 	ScoringVersion    = "1"
 	EvaluatorVersion  = "P0-01-v1"
-	AlgorithmBaseline = "9024662"
+	AlgorithmBaseline = "9024662+scope-v1"
 )
 
 // evaluatorCommit can be stamped at build time after the evaluator is frozen:

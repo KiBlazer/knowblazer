@@ -205,7 +205,3 @@ func retitleHeading(content []byte, title string) []byte {
 	}
 	return []byte(strings.Join(lines, "\n"))
 }
-
-func escapeYAML(value string) string {
-	return strings.ReplaceAll(value, `"`, `\"`)
-}

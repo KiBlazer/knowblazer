@@ -25,7 +25,7 @@ Rates 中 Sum 为累积贡献，N 为适用题数。Value 为空表示无分母�
 
 比较要求相同快照、题集、时间、分组、脱敏声明、报告结构、计分规则和检索参数。算法版本允许变化。旧报告按 Schema 完整校验：缺失、null、类型错误、参数不符、字段之间逻辑不一致或指标与排名不一致都会返回 2，且不输出部分结果；合法的 0/false（未命中、未拒绝、证据未保留等）正常接受。Directions 按有答案题的倒数排名或无答案题的拒绝结果判定，交付变化另看 Changes 的新旧指标。更新算法时同步更新报告 Algorithm，修改评分时递增 Scoring。
 
-报告区分四类版本：Algorithm 是召回算法基线提交（当前 9024662）；Evaluator 是评估器版本，未提交或无法确认干净构建后缀为 `+uncommitted`，正式冻结后为 `P0-01-v1@<提交>`；Scoring 是计分规则版本；Schema 是报告结构版本。正式冻结后在干净工作树上执行 `go build -o /path/to/knowblazer ./cmd/knowblazer`，Go 构建信息会记录提交；也可显式固定提交号：`go build -ldflags "-X github.com/knowblazer/knowblazer/internal/eval.evaluatorCommit=$(git rev-parse HEAD)" -o /path/to/knowblazer ./cmd/knowblazer`。不得手工填写未经核实的提交号。修改评估器语义时递增 P0-01-vN，修改计分时递增 Scoring。CLI 完成返回 0，输入或可比性错误返回 2，读取或运行失败返回 1。检查退出码时用编译后的程序，go run 会包装非零退出码。
+报告区分四类版本：Algorithm 是召回算法基线提交（当前 9024662+scope-v1，包含项目范围及有效性过滤）；Evaluator 是评估器版本，未提交或无法确认干净构建后缀为 `+uncommitted`，正式冻结后为 `P0-01-v1@<提交>`；Scoring 是计分规则版本；Schema 是报告结构版本。正式冻结后在干净工作树上执行 `go build -o /path/to/knowblazer ./cmd/knowblazer`，Go 构建信息会记录提交；也可显式固定提交号：`go build -ldflags "-X github.com/knowblazer/knowblazer/internal/eval.evaluatorCommit=$(git rev-parse HEAD)" -o /path/to/knowblazer ./cmd/knowblazer`。不得手工填写未经核实的提交号。修改评估器语义时递增 P0-01-vN，修改计分时递增 Scoring。CLI 完成返回 0，输入或可比性错误返回 2，读取或运行失败返回 1。检查退出码时用编译后的程序，go run 会包装非零退出码。
 
 ## 真实基线待验证
 
@@ -48,7 +48,7 @@ go run ./cmd/knowblazer eval --repo "${SNAPSHOT:?}" --cases "${PRIVATE:?}/cases.
 
 ## 隔离实验开关（P0-02）
 
-默认关闭；不传 `--experiment`（或传 `off`）时，`eval`、`recall.Generate` 与 `recall.Observe` 的排名、展示、正文、成本与原有输出逐字节一致，报告 `Algorithm` 仍为 `9024662`。实验只作用于原始前五确定后、展示重排前的整组判断：拒绝时清空本次 `Ranked`/`Display`/`Visible`，经验成本为 0，按原模板重新渲染整包；不补第六名，不改 `Admitted` 与 `MinScore` 语义。
+默认关闭；不传 `--experiment`（或传 `off`）时，`eval`、`recall.Generate` 与 `recall.Observe` 的排名、展示、正文、成本与原有输出逐字节一致，当前报告 `Algorithm` 为 `9024662+scope-v1`。实验只作用于原始前五确定后、展示重排前的整组判断：拒绝时清空本次 `Ranked`/`Display`/`Visible`，经验成本为 0，按原模板重新渲染整包；不补第六名，不改 `Admitted` 与 `MinScore` 语义。
 
 显式开关：`--experiment off|B|C|D|E`。B 比较原始前五最高分与 `--exp-max-score`；C 用 `--exp-anchor-min`（默认 2）和 `--exp-anchor-coverage`（默认 0.5）判断技术锚点覆盖，锚点按正文完整命中、拆分命中和路径命中分别统计，锚点不足或仅缺一个词时保护保留；D 用 `--exp-common-df`（默认 0.2）、`--exp-effective-min`（默认 2）和 `--exp-effective-coverage`（默认 0.6）判断文档频率加权的有效词覆盖，同样保护仅缺一个有效词；E 以 `--exp-combine or|and` 组合 C 与 D。无技术词或有效词不足时对应特征记为不可用，不据此拒绝。
 
@@ -67,7 +67,7 @@ go run ./cmd/knowblazer "${args[@]}" > "$out/off.json"
 
 ## 隔离匹配实验开关（P0-03）
 
-默认关闭；未传 `--match-config` 时 `eval`、`recall.Generate` 与 `recall.Observe` 的匹配、排名、展示、正文、成本与原有输出逐字节一致，报告 `Algorithm` 仍为 `9024662`（或与既有 `--experiment B` 组合时的 P0-02 标识）。该开关只显式启用 M1 完整技术标识符边界匹配、M2 复合词拆分归一化、M3 有限通用中英概念映射、M4 标题/正文/路径独立字段 BM25 权重；不修改全局分词、生产默认入口、来源优先级、MinScore、TopK 或裁剪，不联网、不调用外部模型。原始查询、路径、词项、正文与证据不会进入默认报告；只保存计数与分数的诊断仅在显式传入 `--diagnostics FILE` 时写受控私有文件，且诊断需要同时启用匹配或 P0-02 实验。
+默认关闭；未传 `--match-config` 时 `eval`、`recall.Generate` 与 `recall.Observe` 的匹配、排名、展示、正文、成本与原有输出逐字节一致，当前报告 `Algorithm` 为 `9024662+scope-v1`（或与既有 `--experiment B` 组合时的 P0-02 标识）。该开关只显式启用 M1 完整技术标识符边界匹配、M2 复合词拆分归一化、M3 有限通用中英概念映射、M4 标题/正文/路径独立字段 BM25 权重；不修改全局分词、生产默认入口、来源优先级、MinScore、TopK 或裁剪，不联网、不调用外部模型。原始查询、路径、词项、正文与证据不会进入默认报告；只保存计数与分数的诊断仅在显式传入 `--diagnostics FILE` 时写受控私有文件，且诊断需要同时启用匹配或 P0-02 实验。
 
 `--match-config FILE` 指向符合 Schema 1 的本地 JSON 配置（`version`、四个机制的 `enabled/weight`、`concepts.max_expansions/negation_guard`、`fields.path/title/body`、可审计的 `dictionary`）。配置文件经现有路径安全检查读取；缺失、符号链接、非法 JSON、未知字段、负权重、空映射或未启用任何机制都会明确报错（参数错误退出 2，读取失败退出 1），不静默回退。新匹配只允许单独组合（C 组，门控关闭）或与固定 B-max28 组合（D 组，`--experiment B --exp-max-score 28`）；与其他 `--experiment` 模式或非 28 阈值组合明确报错。C 与 D 使用完全相同匹配配置与门控前分数、准入、优先级和顺序；D 仅在门控前最高分严格小于 28 时整组拒绝，等于 28 保留。报告 `Algorithm` 为配置与词表摘要及门控后缀组合（`P0-03-<configHash16>-off|B28`），`Candidates.Score` 为实际最终分，`Admitted` 仍严格表示最终分达到最低分。
 

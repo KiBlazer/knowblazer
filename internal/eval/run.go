@@ -89,7 +89,10 @@ func reportAlgorithm(exp *recall.ExperimentConfig, match *recall.MatchConfig) st
 	if match != nil {
 		return match.Algorithm(exp != nil && exp.Mode == recall.ExperimentB)
 	}
-	return experimentAlgorithm(exp)
+	if exp != nil {
+		return experimentAlgorithm(exp) + "+scope-v1"
+	}
+	return AlgorithmBaseline
 }
 
 func experimentAlgorithm(exp *recall.ExperimentConfig) string {
