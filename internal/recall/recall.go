@@ -754,7 +754,7 @@ func experiencePriority(repoRoot string, path string) int {
 }
 
 func isFreshAutoMemory(content string) bool {
-	return strings.Contains(content, `status: "fresh"`) || strings.Contains(content, `status: "auto_promoted"`)
+	return govern.Fresh(content)
 }
 
 func recentDaily(repoRoot string, tr *Trace) []string {

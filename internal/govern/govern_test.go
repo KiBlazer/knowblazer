@@ -249,3 +249,13 @@ func TestCurrentVisibilityRules(t *testing.T) {
 		}
 	}
 }
+
+func TestPlainStatusAndLegacyReplacement(t *testing.T) {
+	docs := map[string]string{"experience/old.md": "# Earlier recommendation", "experience/new.md": "---\nsupersedes: old.md\n---\n# Updated"}
+	if !Current(docs, "", false)["experience/old.md"].Hidden {
+		t.Fatal("legacy path replacement ignored")
+	}
+	if !Fresh("---\nstatus: fresh\n---\nbody") || Fresh("---\nstatus: consolidated\n---\nexample status: \"fresh\"") {
+		t.Fatal("status must use metadata")
+	}
+}

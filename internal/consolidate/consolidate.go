@@ -3,7 +3,6 @@ package consolidate
 import (
 	"bytes"
 	"fmt"
-	"github.com/knowblazer/knowblazer/internal/govern"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/knowblazer/knowblazer/internal/govern"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
 
@@ -155,7 +155,7 @@ func freshMemories(repoRoot string, onlyMergeable bool) ([]memory, error) {
 }
 
 func isFresh(content string) bool {
-	return strings.Contains(content, `status: "fresh"`) || strings.Contains(content, `status: "auto_promoted"`)
+	return govern.Fresh(content)
 }
 
 // clusterMemories groups signals whose token overlap crosses clusterThreshold.
@@ -378,14 +378,33 @@ func markConsolidated(path string) error {
 		return err
 	}
 	text := string(content)
-	replacements := []string{`status: "fresh"`, `status: "auto_promoted"`}
-	for _, old := range replacements {
-		if strings.Contains(text, old) {
-			text = strings.Replace(text, old, `status: "consolidated"`, 1)
-			return os.WriteFile(path, []byte(text), 0o644)
+	if !govern.Fresh(text) {
+		return fmt.Errorf("fresh status changed before consolidation")
+	}
+	if strings.HasPrefix(text, "status:") {
+		end := strings.IndexAny(text, "\r\n")
+		if end < 0 {
+			end = len(text)
+		}
+		return os.WriteFile(path, []byte(`status: "consolidated"`+text[end:]), 0644)
+	}
+	sep := "\n"
+	if strings.HasPrefix(text, "---\r\n") {
+		sep = "\r\n"
+	}
+	end := strings.Index(text, sep+"---")
+	if end < 0 {
+		return fmt.Errorf("missing front matter boundary")
+	}
+	lines := strings.Split(text[:end], sep)
+	for i, line := range lines {
+		key, _, ok := strings.Cut(line, ":")
+		if ok && !strings.HasPrefix(key, " ") && !strings.HasPrefix(key, "\t") && strings.EqualFold(strings.TrimSpace(key), "status") {
+			lines[i] = `status: "consolidated"`
+			return os.WriteFile(path, []byte(strings.Join(lines, sep)+text[end:]), 0644)
 		}
 	}
-	return nil
+	return fmt.Errorf("missing fresh status")
 }
 
 func title(content string) string {

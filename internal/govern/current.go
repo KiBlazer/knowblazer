@@ -36,6 +36,7 @@ func Current(files map[string]string, project string, history bool) map[string]D
 	for path, text := range files {
 		f := Metadata(text)
 		if len(f) == 0 {
+			docs = append(docs, &document{path: path})
 			continue
 		}
 		projects := append([]string{}, f["project"]...)
@@ -89,4 +90,21 @@ func Historical(content string) bool {
 	f := Metadata(content)
 	s := strings.ToLower(firstValue(f, "status"))
 	return inactive(s) || s == "superseded"
+}
+
+// Fresh checks the metadata rather than quoted examples in the body.
+func Fresh(content string) bool {
+	// Legacy automatic notes used a single leading status line.
+	if strings.HasPrefix(content, "status:") {
+		line, _, _ := strings.Cut(content, "\n")
+		switch parseScalar(strings.TrimPrefix(line, "status:")) {
+		case "fresh", "auto_promoted":
+			return true
+		}
+	}
+	switch strings.ToLower(firstValue(Metadata(content), "status")) {
+	case "fresh", "auto_promoted":
+		return true
+	}
+	return false
 }

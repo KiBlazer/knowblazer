@@ -3,13 +3,13 @@ package capture
 import (
 	"errors"
 	"fmt"
-	"github.com/knowblazer/knowblazer/internal/govern"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/knowblazer/knowblazer/internal/govern"
 	"github.com/knowblazer/knowblazer/internal/scan"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
