@@ -2,9 +2,11 @@
 
 [English](./README.md) | 中文
 
-**面向 AI 辅助编程的本地优先、Git 友好的动态工程记忆系统。**
+**面向编程 Agent 的本地工程记忆系统。**
 
-Knowblazer 是一个用于维护您个人私有工程知识库的开源工具。它能持续收集 AI 编码过程中的有用信号，进行敏感信息扫描，将新鲜的记忆沉淀为 Markdown 格式，并自动将其整合（Consolidate）为高密度的工程上下文，重新注入到 Claude Code、Codex、Gemini、Cursor 等 AI 编程工具中。
+Knowblazer 保存项目决策、工程经验、失败教训和验证方法，在相似任务中提供可核对的 Markdown 记录。Agent 负责编辑代码、执行检查和判断当前规则是否适用。
+
+普通记忆和默认召回保持兼容。需要按需展开时，使用 `remember --kind` 记录适用条件，使用 `recall --pointer` 获取引用，再通过 `--evidence` 查看证据。[查看使用示例](docs/current/records.md)。
 
 Knowblazer **不会**托管您的记忆。您的知识库存储在您自己选择的地方：本地磁盘、GitHub 私有仓库、GitLab 私有仓库、自建 Git、NAS 或其他您拥有的 Git 远程端。
 

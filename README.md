@@ -2,9 +2,11 @@
 
 [English](./README.md) | [中文](./README_ZH.md)
 
-Local-first dynamic engineering memory for AI coding.
+Local engineering memory for coding agents.
 
-Knowblazer is an open-source tool for maintaining your own private engineering memory repo. It collects useful AI coding signals, scans them, stores fresh memory, consolidates them into higher-signal Markdown memory, and feeds the best current context back to Claude Code, Codex, Gemini, Cursor, and other AI coding tools.
+Keep project decisions, reusable lessons, failed approaches and verification methods in Markdown. Knowblazer retrieves evidence for similar work. Your coding agent owns the edits, permission checks and testing.
+
+Plain notes and default recall still work. [Typed records and source pointers](docs/current/records.md) let you record when a lesson applies and expand the evidence only when needed.
 
 Knowblazer does not host your memories. Your memory repo lives where you choose: local disk, GitHub private repo, GitLab private repo, self-hosted Git, NAS, or another user-owned Git remote.
 

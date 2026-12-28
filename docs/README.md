@@ -4,6 +4,9 @@ This directory keeps current product direction separate from historical planning
 
 ## Current Direction
 
+- [Engineering records and source pointers](current/records.md)
+- [V1 pilot and release checks](current/pilot.md)
+
 - [Engineering positioning](current/positioning.md) — current engineering/product positioning. Treat this as the primary source for what Knowblazer is becoming.
 - [Requirements history](history/requirements-history.md) — timeline of major requirement shifts.
 
@@ -65,7 +68,7 @@ budget. Use ordinary recall for the normal context or diagnostics.
 knowblazer recall "orchid rollout rollback" --project atlas --selective
 ```
 
-Use `selective: true` with MCP `knowblazer_context`. Choose one of selective,
+Use `selective: true` with MCP `knowblazer_context`. Choose one of pointer, selective,
 brief, evidence, or explain. Selective mode keeps the same required context
 as brief mode and omits daily notes. It runs local retrieval even when the
 response is empty. On success, append only nonempty output to the agent

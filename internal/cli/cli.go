@@ -384,7 +384,7 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 	isDaily := hasFlag(args, "--daily") || hasFlag(args, "-d")
 	nonFlags := nonFlagArgs(args)
 	if len(nonFlags) < 1 {
-		fmt.Fprintln(stderr, "usage: knowblazer remember <text|file> [-d|--daily] [--project <name>] [--workspace <dir>] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer remember <text|file> [-d|--daily] [--kind lesson|decision|failure|verification --when <condition> [--verify <check>] [--reference <source>]] [--project <name>] [--workspace <dir>] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -393,6 +393,26 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	text := strings.TrimSpace(strings.Join(nonFlags, " "))
+	var record capture.Record
+	for _, field := range []struct {
+		name string
+		dest *string
+	}{
+		{"--kind", &record.Kind},
+		{"--when", &record.When},
+		{"--verify", &record.Verify},
+		{"--reference", &record.Reference},
+	} {
+		if !hasFlag(args, field.name) {
+			continue
+		}
+		v := flagValue(args, field.name)
+		if isDaily || strings.TrimSpace(v) == "" || strings.HasPrefix(v, "--") {
+			fmt.Fprintf(stderr, "%s requires a non-empty value and cannot be used with daily notes\n", field.name)
+			return 2
+		}
+		*field.dest = v
+	}
 	if isDaily {
 		path, err := daily.Add(repoRoot, daily.AddOptions{Text: text})
 		if err != nil {
@@ -408,8 +428,8 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	// Check if single positional argument is an existing markdown file
-	if len(nonFlags) == 1 {
+	// Typed records always treat the positional input as text.
+	if record == (capture.Record{}) && len(nonFlags) == 1 {
 		candidate := nonFlags[0]
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
 			result, err := capture.WithOptions(repoRoot, candidate, capture.Options{AutoPromote: true, Project: project})
@@ -430,7 +450,12 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 
-	path, err := rememberText(repoRoot, text, stderr, project)
+	markdown, err := record.Markdown(text)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	path, err := rememberMarkdown(repoRoot, markdown, stderr, project)
 	if err != nil {
 		fmt.Fprintf(stderr, "remember failed: %v\n", err)
 		return 1
@@ -448,24 +473,8 @@ func reportIssues(w io.Writer, result capture.Result) {
 	}
 }
 
-func rememberText(repoRoot string, text string, stderr io.Writer, project string) (string, error) {
-	if text == "" {
-		return "", fmt.Errorf("memory text is empty")
-	}
-	file, err := os.CreateTemp("", "knowblazer-remember-*.md")
-	if err != nil {
-		return "", err
-	}
-	name := file.Name()
-	defer os.Remove(name)
-	if _, err := fmt.Fprintf(file, "# Memory\n\n%s\n", text); err != nil {
-		_ = file.Close()
-		return "", err
-	}
-	if err := file.Close(); err != nil {
-		return "", err
-	}
-	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "cli:remember", Project: project})
+func rememberMarkdown(repoRoot, markdown string, stderr io.Writer, project string) (string, error) {
+	result, err := capture.CaptureText(repoRoot, markdown, "cli:remember", project)
 	if err != nil {
 		return "", err
 	}
@@ -494,7 +503,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		task = strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
 	}
 	if task == "" {
-		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain | --brief | --selective | --evidence <id>] [--history] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain | --brief | --pointer | --selective | --evidence <id>] [--history] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -528,6 +537,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		History:   hasFlag(args, "--history"),
 		Brief:     hasFlag(args, "--brief"),
 		Selective: hasFlag(args, "--selective"),
+		Pointer:   hasFlag(args, "--pointer"),
 		Evidence:  flagValue(args, "--evidence"),
 	}, stderr)
 	if err != nil {
@@ -1263,9 +1273,9 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, "Core Commands:")
 	fmt.Fprintln(w, "  setup       Initialize memory repo and connect AI tools (--global supported)")
-	fmt.Fprintln(w, "  remember    Save lessons, solutions, markdown files, or daily notes")
+	fmt.Fprintln(w, "  remember    Save a lesson, typed record (--kind), Markdown file or daily note")
 	fmt.Fprintln(w, "  eval        Evaluate a frozen snapshot offline (eval --help)")
-	fmt.Fprintln(w, "  recall      Retrieve tailored context pack for an engineering task")
+	fmt.Fprintln(w, "  recall      Retrieve project context or a scoped reference (--pointer)")
 	fmt.Fprintln(w, "  status      Check current workspace mapping and memory connection")
 	fmt.Fprintln(w, "  sync        Sync memory repo with remote Git (status|commit|push|pull)")
 	fmt.Fprintln(w)
@@ -1405,7 +1415,7 @@ func inferProjectName(workspace string) string {
 
 func flagTakesValue(name string) bool {
 	switch name {
-	case "--selective", "--brief", "--history", "--explain", "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
+	case "--pointer", "--selective", "--brief", "--history", "--explain", "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
 		return false
 	default:
 		return true

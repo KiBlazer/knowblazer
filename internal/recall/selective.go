@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/knowblazer/knowblazer/internal/govern"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
 
@@ -27,6 +28,7 @@ func selectEvidence(task string, tr *Trace) string {
 	best, ref := 0, ""
 	for _, id := range tr.Ranked {
 		var body strings.Builder
+		typed := len(govern.Metadata(tr.sections[id].body)["memory_kind"]) == 1
 		front := false
 		for i, line := range strings.Split(tr.sections[id].body, "\n") {
 			line = strings.TrimSpace(line)
@@ -40,6 +42,15 @@ func selectEvidence(task string, tr *Trace) string {
 			}
 			if strings.HasPrefix(line, "#") || strings.HasPrefix(strings.ToLower(line), "source:") {
 				continue
+			}
+			if typed {
+				key, value, _ := strings.Cut(line, ": ")
+				switch key {
+				case "Reference":
+					continue
+				case "When", "Lesson", "Decision", "Failure", "Verification", "Verify":
+					line = value
+				}
 			}
 			body.WriteString(line)
 			body.WriteByte('\n')
@@ -61,4 +72,17 @@ func selectEvidence(task string, tr *Trace) string {
 		return ""
 	}
 	return ref
+}
+
+// Treat the optional label as untrusted display text. Never resolve a path or URL.
+func referenceLabel(body string) string {
+	if len(govern.Metadata(body)["memory_kind"]) != 1 {
+		return ""
+	}
+	for _, line := range strings.Split(body, "\n") {
+		if v, ok := strings.CutPrefix(line, "Reference: "); ok && len(v) <= 180 {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }

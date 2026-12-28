@@ -78,3 +78,40 @@ func TestSelectiveCombinedBudget(t *testing.T) {
 		t.Fatal(err, len(p))
 	}
 }
+
+func TestPointerScopeAndRequiredContext(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"experience", "profile"} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "profile", "preferences.md"), []byte("offline only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	options := Options{Task: "orchid rollout", Pointer: true}
+	check := func(label string) string {
+		t.Helper()
+		note := "---\nmemory_kind: decision\n---\n# Deployment\nWhen: orchid rollout\nDecision: internal detail\nReference: " + label + "\n"
+		if err := os.WriteFile(filepath.Join(root, "experience", "choice.md"), []byte(note), 0600); err != nil {
+			t.Fatal(err)
+		}
+		packet, err := Generate(root, options)
+		if err != nil || !strings.Contains(string(packet), "offline only") || strings.Contains(string(packet), "internal detail") {
+			t.Fatal(err, string(packet))
+		}
+		return string(packet)
+	}
+	if s := check(strings.Repeat("x", 181)); strings.Contains(s, "Reference:") || !strings.Contains(s, "Unverified") {
+		t.Fatal(s)
+	}
+	options.Task = "decision reference"
+	if s := check("source.md"); strings.Contains(s, "Unverified") {
+		t.Fatal("matched field labels", s)
+	}
+	options.Task = "orchid rollout"
+	options.Selective = true
+	if packet, err := Generate(root, options); err == nil || len(packet) != 0 {
+		t.Fatal("combined modes accepted")
+	}
+}

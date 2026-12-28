@@ -188,14 +188,11 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		if _, provided := params["evidence"]; provided && evidence == "" {
 			return fail(id, "evidence requires a reference ID")
 		}
-		if value, ok := params["selective"]; ok {
-			if _, valid := value.(bool); !valid {
-				return fail(id, "selective must be boolean")
-			}
-		}
-		if value, ok := params["brief"]; ok {
-			if _, valid := value.(bool); !valid {
-				return fail(id, "brief must be boolean")
+		for _, name := range []string{"pointer", "selective", "brief"} {
+			if value, present := params[name]; present {
+				if _, ok := value.(bool); !ok {
+					return fail(id, name+" must be boolean")
+				}
 			}
 		}
 		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{
@@ -203,6 +200,7 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 			Explain: boolParam(params, "explain"), History: boolParam(params, "history"),
 			Brief: boolParam(params, "brief"), Evidence: evidence,
 			Selective: boolParam(params, "selective"),
+			Pointer:   boolParam(params, "pointer"),
 		}, os.Stderr)
 		if err != nil {
 			return fail(id, err.Error())
@@ -212,6 +210,30 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		text := strings.TrimSpace(stringParam(params, "text"))
 		if text == "" {
 			return fail(id, "text is required")
+		}
+		if value, present := params["daily"]; present {
+			if _, ok := value.(bool); !ok {
+				return fail(id, "daily must be boolean")
+			}
+		}
+		var record capture.Record
+		for _, field := range []struct {
+			name string
+			dest *string
+		}{
+			{"kind", &record.Kind},
+			{"when", &record.When},
+			{"verify", &record.Verify},
+			{"reference", &record.Reference},
+		} {
+			if _, present := params[field.name]; !present {
+				continue
+			}
+			v := stringParam(params, field.name)
+			if strings.TrimSpace(v) == "" || boolParam(params, "daily") {
+				return fail(id, field.name+" requires a non-empty string and cannot be used with daily notes")
+			}
+			*field.dest = v
 		}
 		if boolParam(params, "daily") {
 			project := resolveProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
@@ -225,7 +247,11 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		if err != nil {
 			return fail(id, err.Error())
 		}
-		result, err := rememberText(s.repoRoot, text, project)
+		markdown, err := record.Markdown(text)
+		if err != nil {
+			return fail(id, err.Error())
+		}
+		result, err := rememberMarkdown(s.repoRoot, markdown, project)
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -337,16 +363,21 @@ func (s *Server) toolDefinitions() []map[string]any {
 func knownToolDefinitions() map[string]map[string]any {
 	return map[string]map[string]any{
 		"knowblazer_context": toolDefinition("knowblazer_context", "Pull task context (governance plus relevant memory) for a coding task. Call before non-trivial work.", map[string]any{
+			"pointer":   map[string]any{"type": "boolean", "description": "Return required context and at most one scoped ID for later evidence expansion."},
 			"selective": map[string]any{"type": "boolean", "description": "Include required context and at most one complete matching section. Empty if neither applies."},
 			"brief":     map[string]any{"type": "boolean", "description": "Show one short preview and ranked reference IDs."},
-			"evidence":  stringSchema("Expand an ID from brief mode with the same task, history and project."),
+			"evidence":  stringSchema("Expand an ID from pointer or brief mode with the same task, history and project."),
 			"history":   map[string]any{"type": "boolean", "description": "Include superseded and withdrawn records for historical investigation."},
 			"task":      stringSchema("Task description to build context for."),
 			"project":   stringSchema("Optional project memory name."),
 			"workspace": workspaceSchema(),
 		}, []string{"task"}),
-		"knowblazer_remember": toolDefinition("knowblazer_remember", "Save a durable, reusable lesson or daily note. Sensitive text is quarantined and fresh memories auto-consolidate.", map[string]any{
+		"knowblazer_remember": toolDefinition("knowblazer_remember", "Save a durable, reusable lesson or daily note. Eligible plain notes auto-consolidate. Typed records stay separate.", map[string]any{
 			"text":      stringSchema("Lesson text to remember."),
+			"kind":      map[string]any{"type": "string", "enum": []string{"lesson", "decision", "failure", "verification"}, "description": "Optional structured record. Requires when."},
+			"when":      stringSchema("When this record applies."),
+			"verify":    stringSchema("Verification instructions, required for verification records."),
+			"reference": stringSchema("Optional source label. Never fetched."),
 			"project":   stringSchema("Optional project memory name."),
 			"workspace": workspaceSchema(),
 			"daily":     map[string]any{"type": "boolean", "description": "Save as a daily note instead of a fresh automatic memory."},
@@ -389,21 +420,8 @@ func stringSchema(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
-func rememberText(repoRoot string, text string, project string) (map[string]any, error) {
-	file, err := os.CreateTemp("", "knowblazer-remember-*.md")
-	if err != nil {
-		return nil, err
-	}
-	name := file.Name()
-	defer os.Remove(name)
-	if _, err := fmt.Fprintf(file, "# Memory\n\n%s\n", text); err != nil {
-		file.Close()
-		return nil, err
-	}
-	if err := file.Close(); err != nil {
-		return nil, err
-	}
-	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "mcp:remember", Project: project})
+func rememberMarkdown(repoRoot, markdown, project string) (map[string]any, error) {
+	result, err := capture.CaptureText(repoRoot, markdown, "mcp:remember", project)
 	if err != nil {
 		return nil, err
 	}

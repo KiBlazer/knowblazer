@@ -12,7 +12,7 @@ func Metadata(content string) map[string][]string {
 // evidence or replacement edges in an automatically generated summary.
 func ClusterProject(content string) (string, bool) {
 	fields := Metadata(content)
-	for _, key := range []string{"id", "memory_id", "experience_id", "scope", "scopes", "topic", "topics", "tags", "supersedes", "supersede", "verified", "verification", "validity", "expires_at"} {
+	for _, key := range []string{"memory_kind", "id", "memory_id", "experience_id", "scope", "scopes", "topic", "topics", "tags", "supersedes", "supersede", "verified", "verification", "validity", "expires_at"} {
 		if _, ok := fields[key]; ok {
 			return "", false
 		}

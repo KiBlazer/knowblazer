@@ -23,12 +23,17 @@ func TestBriefCrossInterface(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "experience", "orchid.md"), []byte("---\nproject: atlas\n---\n# "+task+"\n"+task+"\n"+strings.Repeat("蓝", 300)+" afterexcerpt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cli := func(flags ...string) string {
+	runCLI := func(project string, flags ...string) (string, string, int) {
 		var out, errs bytes.Buffer
-		if Run(append([]string{"recall", task, "--repo", root, "--project", "atlas"}, flags...), &out, &errs) != 0 {
-			t.Fatal(errs.String())
+		code := Run(append([]string{"recall", task, "--repo", root, "--project", project}, flags...), &out, &errs)
+		return out.String(), errs.String(), code
+	}
+	cli := func(flags ...string) string {
+		out, errs, code := runCLI("atlas", flags...)
+		if code != 0 {
+			t.Fatal(errs)
 		}
-		return out.String()
+		return out
 	}
 	rpc := func(project string, params map[string]any) string {
 		params["task"] = task
@@ -68,5 +73,37 @@ func TestBriefCrossInterface(t *testing.T) {
 	}
 	if rpc("atlas", map[string]any{"evidence": ""}) != "error" {
 		t.Fatal("blank id returned full pack")
+	}
+
+	pointer := cli("--pointer")
+	pointerID := regexp.MustCompile(`\[([a-f0-9]{20})\]`).FindStringSubmatch(pointer)
+	if len(pointerID) != 2 || pointerID[1] != id[1] || rpc("atlas", map[string]any{"pointer": true}) != pointer || strings.Contains(pointer, "afterexcerpt") || strings.Contains(pointer, strings.Repeat("蓝", 20)) {
+		t.Fatal(pointer)
+	}
+	pointerExpanded := cli("--evidence", pointerID[1])
+	if !strings.Contains(pointerExpanded, "afterexcerpt") || pointerExpanded != rpc("atlas", map[string]any{"evidence": pointerID[1]}) {
+		t.Fatal(pointerExpanded)
+	}
+	if strings.Contains(rpc("other", map[string]any{"pointer": true}), pointerID[1]) {
+		t.Fatal("out-of-scope pointer")
+	}
+	if _, _, code := runCLI("other", "--evidence", pointerID[1]); code == 0 {
+		t.Fatal("cli scope bypass")
+	}
+	if rpc("other", map[string]any{"evidence": pointerID[1]}) != "error" {
+		t.Fatal("mcp scope bypass")
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "experience", "orchid.md"), []byte("---\nproject: atlas\n---\n# "+task+"\n"+task+"\n"+strings.Repeat("蓝", 300)+" afterexcerpt changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, code := runCLI("atlas", "--evidence", pointerID[1]); code == 0 {
+		t.Fatal("cli accepted stale reference")
+	}
+	if rpc("atlas", map[string]any{"evidence": pointerID[1]}) != "error" {
+		t.Fatal("mcp accepted stale reference")
+	}
+	if _, _, code := runCLI("atlas", "--evidence", id[1]); code == 0 {
+		t.Fatal("cli accepted stale brief reference")
 	}
 }

@@ -33,6 +33,7 @@ type Options struct {
 	History    bool
 	Brief      bool
 	Selective  bool
+	Pointer    bool
 	Evidence   string
 	Experiment *ExperimentConfig
 	Match      *MatchConfig
@@ -135,10 +136,16 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 		}
 	}
 
-	compact := opts.Selective || opts.Brief || opts.Evidence != ""
+	modes := 0
+	for _, enabled := range []bool{opts.Pointer, opts.Selective, opts.Brief, opts.Evidence != ""} {
+		if enabled {
+			modes++
+		}
+	}
+	compact := modes > 0
 	if compact {
-		if opts.Explain || opts.Selective && (opts.Brief || opts.Evidence != "") || opts.Brief && opts.Evidence != "" {
-			return nil, errors.New("selective, brief, evidence and explain are mutually exclusive")
+		if opts.Explain || modes > 1 {
+			return nil, errors.New("pointer, selective, brief, evidence and explain are mutually exclusive")
 		}
 		if tr == nil {
 			tr = newTrace(now)

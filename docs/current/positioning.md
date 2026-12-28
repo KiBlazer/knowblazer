@@ -1,133 +1,32 @@
-# Knowblazer Engineering Positioning
+# Knowblazer V1 product direction
 
-Date: 2026-04-30
+Knowblazer gives coding agents the engineering history they need to make a decision in the current project. Markdown keeps the record readable, and Git can preserve its history. The agent owns the edit, the test run and the decision to act.
 
-Related docs:
+## What belongs in memory
 
-- [Documentation index](../README.md)
-- [Requirements history](../history/requirements-history.md)
+Capture a reusable observation when it would change the next investigation. Record the conditions, the conclusion, a way to check it and a source when available. Distinguish a decision from a failed attempt. A verification instruction describes a check. Its presence does not establish that the check passed.
 
-## One-line Positioning
+Keep authoritative specifications in their original location. When the repository already explains a rule, prefer a short reference. For cross-version incidents, record the symptom and the boundary that made the earlier fix insufficient. Omit secrets, customer data and transient transcripts.
 
-Knowblazer is a local-first dynamic engineering memory system for AI coding.
+## Product boundary
 
-It continuously collects engineering signals, turns them into higher-signal memory, and feeds the best current context back to AI coding tools.
+| Area | V1 behavior |
+|---|---|
+| Capture | CLI and MCP use the same format, scanning, quality checks and project resolution. Plain text, Markdown files and daily notes remain available. |
+| Retention | Eligible fresh notes can be consolidated. Typed records retain their fields and stay separate. |
+| Governance | Respect project scope and explicit lifecycle metadata. Review reports support human decisions. |
+| Delivery | Keep the default pack. Offer [selective delivery and source pointers](records.md) on request, with scoped evidence expansion. |
+| Execution | The calling agent chooses tools, checks permissions, validates sources and runs tests. Knowblazer never executes a stored verification command. |
+| Operations | Users control local files, Git sync and optional integrations. No hosted service or background metrics collection is required. |
 
-## What Knowblazer Is
+## Research closeout
 
-Knowblazer is not just a memory folder or transcript archive. It is an automatic memory loop:
+R1 through R10 are closed. Their results inform the product boundary. The R10 paired replay showed inconsistent overall cost and success effects. Two related conversion tasks showed fewer inspections in both runs. Repeating documentation already available in the checkout increased token use in a separate two-task comparison. These samples do not justify enabling a new default.
 
-```text
-coding work and AI sessions
-  -> capture memory signals
-  -> scan privacy and risk
-  -> store fresh memory
-  -> consolidate and synthesize
-  -> recall the best context
-  -> improve future AI work
-```
+Keep existing offline evaluation commands and frozen formats reproducible. The process-scoped recall trial remains opt-in. Agent orchestration, general code editing, AST patching, automatic retries and task decomposition stay outside the installed product. No research harness, model dependency or private evaluation data is required for normal use.
 
-The goal is to make AI coding context improve over time without requiring the user to manually organize every note.
+## Release decision
 
-## Core Engineering Role
+V1 is a product milestone. Use the [pilot checklist](pilot.md) before considering changes to default injection. Continue to support plain records and existing integrations. No automatic migration, setup rewrite, release tag or remote sync is part of this milestone.
 
-Knowblazer owns the memory layer between raw AI conversations and AI tool context windows.
-
-Its responsibilities are:
-
-- collect useful engineering signals from AI coding work
-- keep memory private and user-owned by default
-- scan and quarantine sensitive or risky content
-- consolidate noisy fresh memories into concise project and experience memory
-- rank memory by relevance, recency, scope, and confidence
-- provide compact context packs to Claude Code, Codex, Gemini, Cursor, and other tools
-
-## Memory Lifecycle
-
-### 1. Capture
-
-New signals come from CLI commands, MCP calls, imported transcripts, daily notes, project notes, and future integrations.
-
-Fresh reusable lessons land in `experience/auto/` first and are automatically consolidated into synthesized memory after capture. This keeps capture fast while still making memory useful without manual promotion.
-
-### 2. Safety Scan
-
-Every captured or synthesized memory must pass scanning before it becomes usable context.
-
-High-risk content goes to `quarantine/` and must be excluded from default recall, indexing, and AI context.
-
-### 3. Consolidation
-
-Knowblazer automatically processes fresh memory into higher-signal memory. The first trigger is capture-time consolidation after `remember` or MCP `knowblazer_remember`; explicit `knowblazer consolidate` remains available for manual recovery or batch processing.
-
-Consolidation should:
-
-- deduplicate repeated lessons
-- merge related memories
-- remove temporary task chatter
-- preserve durable causes, constraints, and decisions
-- update project-level facts in `projects/`
-- update reusable lessons in `experience/`
-- mark source memories as consolidated or superseded instead of deleting them immediately
-
-Manual review can exist as a power-user tool, but it must not be required for memory to become useful.
-
-### 4. Recall
-
-Recall should prefer synthesized memory over raw automatic memory.
-
-Suggested priority:
-
-1. relevant `projects/` memory
-2. synthesized `experience/` memory
-3. recent `daily/` memory when useful
-4. fresh `experience/auto/` memory as lower-confidence context
-
-`inbox/` and `quarantine/` should not enter default recall.
-
-### 5. Feedback
-
-Usage should feed back into memory quality.
-
-Knowblazer should track which memories are recalled, which become stale, which are repeatedly useful, and which conflict with newer facts. This feedback should influence future consolidation and ranking.
-
-## Source Of Truth
-
-Markdown and Git remain the source-of-truth storage layer.
-
-Indexes, MCP servers, embeddings, background jobs, and adapters are acceleration layers. They may improve recall and synthesis, but they must not replace the human-readable memory repo.
-
-## Privacy Boundary
-
-Knowblazer is local-first and user-owned.
-
-By default, it should not require:
-
-- a Knowblazer account
-- an official Knowblazer server
-- a network connection
-- a Git remote
-- an LLM API for basic local workflows
-
-If networked or model-assisted consolidation is added later, it must be explicit, inspectable, and compatible with the local-first privacy model.
-
-## Non-goals
-
-Knowblazer is not:
-
-- a complete AI conversation archive
-- a generic personal knowledge base
-- a team wiki
-- an enterprise document management system
-- a hosted memory backend by default
-- a system that requires users to manually curate every useful memory
-
-## Product Direction
-
-The product should optimize for a dynamic closed loop:
-
-```text
-collect -> process -> synthesize -> recall -> learn from use -> process again
-```
-
-The user should feel that Knowblazer quietly improves AI coding context over time while keeping the memory repo portable, auditable, and private.
+[Documentation](../README.md) · [Requirements history](../history/requirements-history.md)
