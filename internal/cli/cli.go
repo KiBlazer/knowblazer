@@ -93,6 +93,11 @@ func Run(args []string, stdout io.Writer, stderr io.Writer) int {
 // ---------------------------------------------------------------------------
 
 func runSetup(args []string, stdout io.Writer, stderr io.Writer) int {
+	if hasFlag(args, "--help") || hasFlag(args, "-h") {
+		printSetupUsage(stdout)
+		return 0
+	}
+
 	isGlobal := hasFlag(args, "--global") || hasFlag(args, "-g")
 	skipMCP := hasFlag(args, "--skip-mcp")
 	tool := flagValue(args, "--tool")
@@ -1253,6 +1258,10 @@ func runVersion(args []string, stdout io.Writer, stderr io.Writer) int {
 }
 
 func runUpdate(args []string, stdout io.Writer, stderr io.Writer) int {
+	if hasFlag(args, "--help") || hasFlag(args, "-h") {
+		printUpdateUsage(stdout)
+		return 0
+	}
 	force := hasFlag(args, "--force") || hasFlag(args, "-f")
 	cfg := update.Config{
 		Force: force,
@@ -1264,9 +1273,35 @@ func runUpdate(args []string, stdout io.Writer, stderr io.Writer) int {
 	return 0
 }
 
+func printUpdateUsage(w io.Writer) {
+	fmt.Fprintln(w, "Usage: knowblazer update [--force|-f]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Self-update knowblazer to the latest release.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Flags:")
+	fmt.Fprintln(w, "  -f, --force    Install even if already up to date")
+	fmt.Fprintln(w, "  -h, --help     Show help")
+}
+
 // ---------------------------------------------------------------------------
 // Helper Functions
 // ---------------------------------------------------------------------------
+
+func printSetupUsage(w io.Writer) {
+	fmt.Fprintln(w, "Usage: knowblazer setup [tool] [repo] [options]")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Initialize the memory repo and connect supported AI tools.")
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, "Options:")
+	fmt.Fprintln(w, "  --repo <path>       Memory repo path (defaults to KNOWBLAZER_REPO or ~/knowblazer-notes)")
+	fmt.Fprintln(w, "  --global, -g        Update user-level instructions for all projects")
+	fmt.Fprintln(w, "  --skip-mcp          Skip MCP server configuration")
+	fmt.Fprintln(w, "  --tool <name>       Tool to configure (claude, codex, antigravity, agy)")
+	fmt.Fprintln(w, "  --path <dir>        Workspace directory to connect")
+	fmt.Fprintln(w, "  --project <name>    Project name for the workspace")
+	fmt.Fprintln(w, "  --scope <scope>     Claude MCP scope (local, user, project)")
+	fmt.Fprintln(w, "  -h, --help          Show this help")
+}
 
 func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "Usage: knowblazer <command> [args]")
