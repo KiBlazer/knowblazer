@@ -13,6 +13,8 @@ builds:
       - amd64
       - arm64
     main: ./cmd/knowblazer
+    flags:
+      - -trimpath
     binary: knowblazer
     ldflags:
       - -s -w -X github.com/knowblazer/knowblazer/internal/version.Version={{.Version}} -X github.com/knowblazer/knowblazer/internal/version.Commit={{.Commit}} -X github.com/knowblazer/knowblazer/internal/version.Date={{.Date}}
