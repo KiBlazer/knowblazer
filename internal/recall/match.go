@@ -24,6 +24,8 @@ type MatchConfig struct {
 	// Runtime policies are identified separately from the matching configuration.
 	Corrections        bool            `json:"-"`
 	SourceOrder        SourceOrder     `json:"-"`
+	SectionGate        string          `json:"-"`
+	SupportGate        bool            `json:"-"`
 	BaselineGate       bool            `json:"-"`
 	SuppressSuperseded bool            `json:"-"`
 	Schema             int             `json:"schema"`
@@ -72,6 +74,8 @@ type Concept struct {
 // counts and scores, never raw queries, fields, terms, paths or bodies.
 type MatchDiagnostics struct {
 	ConfigHash         string
+	SectionRemoved     int `json:",omitempty"`
+	SectionVetoed      int `json:",omitempty"`
 	Corrected          int `json:",omitempty"`
 	Suppressed         int `json:",omitempty"`
 	Mechanisms         []string
@@ -121,6 +125,18 @@ func finiteNonNegative(v float64) bool {
 func (c *MatchConfig) Validate() error {
 	if c == nil {
 		return errors.New("nil match config")
+	}
+	switch c.SectionGate {
+	case "":
+	case "strict", "hybrid", "guarded":
+		if c.BaselineGate || c.SupportGate {
+			return errors.New("section and group gates are mutually exclusive")
+		}
+	default:
+		return errors.New("invalid section gate")
+	}
+	if c.SupportGate && !c.BaselineGate {
+		return errors.New("support gate requires baseline gate")
 	}
 	if c.Corrections && (!c.SuppressSuperseded || c.SourceOrder != "") {
 		return errors.New("corrections require original order and supersession")
@@ -203,6 +219,12 @@ func (c *MatchConfig) Algorithm(gateB28 bool) string {
 	}
 	if c.BaselineGate {
 		suffix = "F1-B28-v1"
+		if c.SupportGate {
+			suffix += "-support-v3"
+		}
+	}
+	if c.SectionGate != "" {
+		suffix = "section-" + c.SectionGate + "-v1"
 	}
 	if c.SuppressSuperseded {
 		suffix += "-supersession-v1"

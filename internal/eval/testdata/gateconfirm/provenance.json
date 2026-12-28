@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "corpus": "gateconfirm-synthetic-v1",
+  "owner": "P1-confirm",
+  "origin": "independent blind public synthetic corpus authored in this repository",
+  "contains_private_data": false,
+  "as_of": "2026-12-27T12:00:00+08:00",
+  "redaction": "synthetic",
+  "cases": "cases.jsonl",
+  "snapshot": "snapshot",
+  "topics": 24,
+  "cases_count": 24,
+  "answerable": 16,
+  "answerable_languages": {
+    "en": 8,
+    "zh": 8
+  },
+  "no_answer": 8,
+  "no_answer_languages": {
+    "en": 4,
+    "zh": 4
+  },
+  "notes_per_topic": "1-2",
+  "categories": [
+    "identifier",
+    "technical_identifier",
+    "chinese_task",
+    "project",
+    "cross_project",
+    "conflict",
+    "no_answer"
+  ],
+  "split_policy": {
+    "isolate_by": [
+      "topic",
+      "source"
+    ],
+    "topic_prefix": {
+      "holdout": "holdout-"
+    },
+    "source_layout": "experience/holdout/<topic>/<note>.md",
+    "all_topics": "holdout",
+    "tuning": "none; blind holdout confirmation corpus not used for algorithm inspection, evaluation runs, or tuning"
+  },
+  "provenance_notes": "All cases, queries, evidence, notes, and project profiles are synthetic. Fixed as-of 2026-12-27T12:00:00+08:00 is part of the corpus contract. No private, home, quarantined, production, or pre-existing fixture material is included. Answerable queries mix conversational and short forms plus technical identifiers, compound paths, and project-scoped facts; no_answer topics contain strongly overlapping notes that omit the requested fact."
+}

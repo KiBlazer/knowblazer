@@ -1,0 +1,22 @@
+{
+  "fixture": "sectionholdout",
+  "version": 1,
+  "synthetic": true,
+  "independent": true,
+  "split": "holdout",
+  "holdout_only": true,
+  "as_of": "2026-12-27T12:00:00+08:00",
+  "source": "synthetic-authored",
+  "cases_file": "cases.jsonl",
+  "snapshot_dir": "snapshot",
+  "counts": {
+    "topics": 24,
+    "cases": 24,
+    "answerable": 16,
+    "no_answer": 8,
+    "english": 12,
+    "chinese": 12
+  },
+  "notes": "Synthetic independent holdout fixture. No real project, user, or private data; all identifiers, paths, and project facts are fictional.",
+  "normalization": "Neutral hashed filenames in experience/, scenario aliases mapped to eval schema. Bodies, questions and answer assignments unchanged."
+}

@@ -45,3 +45,31 @@ func TestBaselineGateIgnoresExpandedScores(t *testing.T) {
 		t.Fatalf("matched %v, dual %v, original %v", matched.Experiment, dual.Experiment, original.Experiment)
 	}
 }
+
+func TestSupportGateRescuesOnlyCoherentEvidence(t *testing.T) {
+	cfg := matchCfg(t, matchConfigJSON(false, true, false, 0, 40, 0, false, 0, 0, 0, ""))
+	cfg.BaselineGate = true
+	opts := Options{Task: "nebula_retry_budget", Match: cfg, Experiment: &ExperimentConfig{Mode: ExperimentB, MaxScoreThreshold: 28}}
+	root := expRoot(t, map[string]string{"experience/a.md": "nebula_retry_budget controls connection attempts.", "experience/b.md": "nebula handles other requests."})
+	before := Observe(root, opts, expNow(t))
+	if before.Err != nil || before.Experiment.Decision != "reject" {
+		t.Fatal(before.Err, before.Experiment)
+	}
+	cfg.SupportGate = true
+	got := Observe(root, opts, expNow(t))
+	if got.Err != nil || len(got.Ranked) == 0 || got.Experiment.Reason != "single_section_support" {
+		t.Fatal(got.Err, got.Experiment)
+	}
+	cfg.SupportGate = false
+	cfg.BaselineGate = false
+	ungated := Observe(root, Options{Task: opts.Task, Match: cfg}, expNow(t))
+	if !reflect.DeepEqual(got.Ranked, ungated.Ranked) || !reflect.DeepEqual(got.Pack, ungated.Pack) {
+		t.Fatal("rescue changed ranking or presentation")
+	}
+	cfg.SupportGate = true
+	cfg.BaselineGate = true
+	root = expRoot(t, map[string]string{"experience/a.md": "nebula", "experience/b.md": "retry", "experience/c.md": "budget"})
+	if tr := Observe(root, opts, expNow(t)); tr.Err != nil || len(tr.Ranked) > 0 {
+		t.Fatal("pooled unrelated hits", tr.Err, tr.Experiment)
+	}
+}

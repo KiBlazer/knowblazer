@@ -171,10 +171,12 @@ func Run(args []string, out, stderr io.Writer) int {
 	diagnostics := fs.String("diagnostics", "", "")
 	matchConfig := fs.String("match-config", "", "")
 	order := fs.String("source-order", "", "")
+	sectionGate := fs.String("section-gate", "", "")
+	supportGate := fs.Bool("support-gate", false, "")
 	baselineGate := fs.Bool("baseline-gate", false, "")
 	corrections := fs.Bool("explicit-corrections", false, "")
 	suppress := fs.Bool("suppress-superseded", false, "")
-	usage := "knowblazer eval --repo DIR --cases FILE --as-of RFC3339 [--split dev|holdout|all] [--format text|json] [--baseline JSON] [--redaction synthetic|manual|unspecified] [--manifest (private source list, cases optional)] [--experiment off|B|C|D|E --exp-*] [--match-config FILE [--source-order soft50|soft80|score] [--baseline-gate] [--suppress-superseded [--explicit-corrections]]] [--diagnostics FILE]"
+	usage := "knowblazer eval --repo DIR --cases FILE --as-of RFC3339 [--split dev|holdout|all] [--format text|json|packets] [--baseline JSON] [--redaction synthetic|manual|unspecified] [--manifest (private source list, cases optional)] [--experiment off|B|C|D|E --exp-*] [--match-config FILE [--source-order soft50|soft80|score] [--baseline-gate [--support-gate] | --section-gate strict|hybrid|guarded] [--suppress-superseded [--explicit-corrections]]] [--diagnostics FILE]"
 	fail := func(e error, msg string) int {
 		fmt.Fprintln(stderr, "eval:", msg)
 		if e == invalid {
@@ -198,7 +200,8 @@ func Run(args []string, out, stderr io.Writer) int {
 	})
 	if emptyPath || err != nil || fs.NArg() != 0 || e != nil || *root == "" || !*manifest && *file == "" || *manifest && *base != "" ||
 		*split != "dev" && *split != "all" && *split != "holdout" ||
-		*format != "text" && *format != "json" ||
+		*format != "text" && *format != "json" && *format != "packets" ||
+		*format == "packets" && (*red != "synthetic" || *manifest || *base != "" || *diagnostics != "") ||
 		*red != "synthetic" && *red != "manual" && *red != "unspecified" {
 		return fail(invalid, usage)
 	}
@@ -226,15 +229,26 @@ func Run(args []string, out, stderr io.Writer) int {
 	if (*baselineGate || *corrections || *suppress || *order != "") && matchCfg == nil {
 		return fail(invalid, "matching policies require --match-config")
 	}
+	if *sectionGate != "" && (matchCfg == nil || exp != nil) {
+		return fail(invalid, "--section-gate requires --match-config without group experiments")
+	}
+	if *supportGate && !*baselineGate {
+		return fail(invalid, "--support-gate requires --baseline-gate")
+	}
 	if *baselineGate && exp == nil {
 		return fail(invalid, "--baseline-gate requires B at 28")
 	}
 	if matchCfg != nil {
 		matchCfg.SourceOrder = recall.SourceOrder(*order)
+		matchCfg.SectionGate = *sectionGate
+		matchCfg.SupportGate = *supportGate
 		matchCfg.BaselineGate = *baselineGate
 		matchCfg.SuppressSuperseded = *suppress
 		matchCfg.Corrections = *corrections
-		if matchCfg.Validate() != nil {
+		if err := matchCfg.Validate(); err != nil {
+			if *sectionGate != "" {
+				return fail(invalid, err.Error())
+			}
 			return fail(invalid, "invalid correction policy")
 		}
 	}
@@ -280,6 +294,7 @@ func Run(args []string, out, stderr io.Writer) int {
 		MinScore: recall.DefaultMinScore, TopK: recall.TopK, SectionBytes: recall.MaxExperienceBytes, PackBytes: recall.MaxPackBytes,
 		Files: len(s.Files), Sections: len(s.Bodies), Groups: map[string]Group{},
 	}
+	var packets []factPacket
 	var times []int
 	var diagRows []experimentDiagRow
 	var matchRows []matchDiagRow
@@ -298,6 +313,9 @@ func Run(args []string, out, stderr io.Writer) int {
 				times = append(times, int(elapsed))
 			}
 			if round == 1 {
+				if *format == "packets" {
+					packets = append(packets, makePacket(c, tr, s.IDs))
+				}
 				r.Rows = append(r.Rows, score(c, tr, s.IDs, s.Bodies))
 				if exp != nil && tr.Experiment != nil {
 					diagRows = append(diagRows, experimentDiagRow{ID: c.ID, ExperimentDiagnostics: *tr.Experiment})
@@ -315,6 +333,12 @@ func Run(args []string, out, stderr io.Writer) int {
 	end, e := freeze(*root, now, cases)
 	if e != nil || end.Hash != s.Hash {
 		return fail(e, "snapshot changed or unreadable")
+	}
+	if *format == "packets" {
+		if json.NewEncoder(out).Encode(packets) != nil {
+			return 1
+		}
+		return 0
 	}
 	r.LatencyNS = pct(times)
 	groups := map[string][]Row{"overall": r.Rows}

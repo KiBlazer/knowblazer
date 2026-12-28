@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "corpus": "p1-blind-public-synthetic-v1",
+  "owner": "P1-blind",
+  "origin": "independent blind synthetic corpus authored in this repository",
+  "contains_private_data": false,
+  "as_of": "2026-12-27T12:00:00+08:00",
+  "redaction": "synthetic",
+  "cases": "cases.jsonl",
+  "snapshot": "snapshot",
+  "categories": [
+    "identifier",
+    "technical_identifier",
+    "project",
+    "no_answer"
+  ],
+  "answerable": 16,
+  "no_answer": 8,
+  "balance": {
+    "answerable_languages": {
+      "en": 8,
+      "zh": 8
+    },
+    "answerable_query_style": {
+      "short": 8,
+      "conversational": 8
+    }
+  },
+  "split_policy": {
+    "all_cases": "holdout",
+    "unique_topics": true,
+    "source_layout": "experience/holdout/<topic>/<source>.md",
+    "tuning": "no tuning; no algorithm inspection or evaluation runs used to author this corpus"
+  },
+  "provenance_notes": "All cases, queries, evidence, notes, and project snippets are synthetic. No private, home, quarantined, or production material is included."
+}

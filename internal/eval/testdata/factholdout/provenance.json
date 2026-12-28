@@ -1,0 +1,8 @@
+{
+  "synthetic": true,
+  "as_of": "2026-12-27T12:00:00+08:00",
+  "author": "Isolated Pi session, minimax-cn DeepSeek-Flash, high",
+  "design": "24 distinct engineering topics, 12 English and 12 Chinese. 16 answerable questions, 8 near misses. Untrusted instruction distractors included.",
+  "labels": "A single source and short literal value from the author. Filenames derived from content hashes. No rankings consulted during construction.",
+  "limitation": "Same model family as consumer. Known regression corpus after the first evaluation."
+}

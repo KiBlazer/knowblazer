@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "corpus": "p1-public-synthetic-v1",
+  "owner": "P1-06",
+  "origin": "independent public synthetic corpus authored in this repository",
+  "contains_private_data": false,
+  "as_of": "2026-04-18T10:30:00+08:00",
+  "redaction": "synthetic",
+  "cases": "cases.jsonl",
+  "snapshot": "snapshot",
+  "categories": [
+    "identifier",
+    "chinese_task",
+    "project",
+    "cross_project",
+    "conflict",
+    "no_answer"
+  ],
+  "split_policy": {
+    "isolate_by": [
+      "topic",
+      "source"
+    ],
+    "topic_prefix": {
+      "dev": "dev-",
+      "holdout": "holdout-"
+    },
+    "source_layout": "experience/<split>/<topic>/<source>.md",
+    "tuning": "dev-only by convention; this corpus was not used for tuning or evaluation runs"
+  },
+  "long_short_pairs": [
+    {
+      "topic": "dev-identifier-http",
+      "split": "dev",
+      "scenario": "identifier",
+      "short_case": "P1-001",
+      "long_case": "P1-002"
+    },
+    {
+      "topic": "dev-chinese-migration",
+      "split": "dev",
+      "scenario": "chinese_task",
+      "short_case": "P1-004",
+      "long_case": "P1-005"
+    },
+    {
+      "topic": "dev-project-ledger",
+      "split": "dev",
+      "scenario": "project",
+      "short_case": "P1-007",
+      "long_case": "P1-008"
+    },
+    {
+      "topic": "dev-cross-inventory",
+      "split": "dev",
+      "scenario": "cross_project",
+      "short_case": "P1-010",
+      "long_case": "P1-011"
+    },
+    {
+      "topic": "dev-conflict-timeout",
+      "split": "dev",
+      "scenario": "conflict",
+      "short_case": "P1-013",
+      "long_case": "P1-014"
+    },
+    {
+      "topic": "dev-no-answer-grpc",
+      "split": "dev",
+      "scenario": "no_answer",
+      "short_case": "P1-016",
+      "long_case": "P1-017"
+    },
+    {
+      "topic": "holdout-identifier-header",
+      "split": "holdout",
+      "scenario": "identifier",
+      "short_case": "P1-019",
+      "long_case": "P1-020"
+    },
+    {
+      "topic": "holdout-chinese-release",
+      "split": "holdout",
+      "scenario": "chinese_task",
+      "short_case": "P1-022",
+      "long_case": "P1-023"
+    },
+    {
+      "topic": "holdout-project-harbor",
+      "split": "holdout",
+      "scenario": "project",
+      "short_case": "P1-025",
+      "long_case": "P1-026"
+    },
+    {
+      "topic": "holdout-cross-auth",
+      "split": "holdout",
+      "scenario": "cross_project",
+      "short_case": "P1-028",
+      "long_case": "P1-029"
+    },
+    {
+      "topic": "holdout-conflict-region",
+      "split": "holdout",
+      "scenario": "conflict",
+      "short_case": "P1-031",
+      "long_case": "P1-032"
+    },
+    {
+      "topic": "holdout-no-answer-ssh",
+      "split": "holdout",
+      "scenario": "no_answer",
+      "short_case": "P1-034",
+      "long_case": "P1-035"
+    }
+  ],
+  "provenance_notes": "All cases, queries, evidence, and snapshot notes are synthetic. Fixed as-of is part of the corpus contract; no private, home, quarantined, or production material is included."
+}

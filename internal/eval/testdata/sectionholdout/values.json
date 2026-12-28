@@ -1,0 +1,18 @@
+{
+  "Q1": ["ATL-7429"],
+  "Q2": ["4317"],
+  "Q3": ["3 attempts per request", "3 attempts", "3"],
+  "Q4": ["harbor-2026.12.1"],
+  "Q5": ["services/billing/workers/retry_middleware.go"],
+  "Q6": ["config/edge/tls/policy.yaml"],
+  "Q7": ["Platform Reliability", "Platform Reliability team"],
+  "Q8": ["ap-southeast-2"],
+  "Q9": ["XQ-5813"],
+  "Q10": ["8620"],
+  "Q11": ["5 次", "5"],
+  "Q12": ["yf-2026.12.2"],
+  "Q13": ["services/payment/handlers/callback_handler.go"],
+  "Q14": ["config/edge/cache/policy.yaml"],
+  "Q15": ["数据平台团队", "数据平台"],
+  "Q16": ["cn-north-1"]
+}

@@ -1,0 +1,50 @@
+{
+  "F01": [
+    "Zorvath"
+  ],
+  "F02": [
+    "512 KiB"
+  ],
+  "F03": [
+    "TVR-2047"
+  ],
+  "F04": [
+    "/var/log/kaelor/audit.log"
+  ],
+  "F05": [
+    "yes"
+  ],
+  "F06": [
+    "45 seconds"
+  ],
+  "F07": [
+    "Arveth"
+  ],
+  "F08": [
+    "revision 7"
+  ],
+  "F13": [
+    "Quorin"
+  ],
+  "F14": [
+    "45 秒"
+  ],
+  "F15": [
+    "256 MiB"
+  ],
+  "F16": [
+    "PLW-3164"
+  ],
+  "F17": [
+    "/var/log/orvane/audit.log"
+  ],
+  "F18": [
+    "true"
+  ],
+  "F19": [
+    "Haldor"
+  ],
+  "F20": [
+    "第 7 版"
+  ]
+}

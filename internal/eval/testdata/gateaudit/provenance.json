@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "corpus": "gateaudit-holdout-synthetic-v1",
+  "owner": "P1 finalset",
+  "origin": "fresh independent synthetic engineering regression set authored in this repository",
+  "contains_private_data": false,
+  "independent_of": [
+    "internal/eval/testdata/cases.jsonl",
+    "internal/eval/testdata/p1/cases.jsonl"
+  ],
+  "as_of": "2026-12-27T12:00:00+08:00",
+  "redaction": "synthetic",
+  "cases": "cases.jsonl",
+  "snapshot": "snapshot",
+  "categories": [
+    "identifier",
+    "chinese_task",
+    "project",
+    "no_answer"
+  ],
+  "split_policy": {
+    "all_holdout": true,
+    "isolate_by": [
+      "topic",
+      "source"
+    ],
+    "source_layout": "experience/holdout/<topic>/<note>.md",
+    "notes_per_topic": "1-2",
+    "tuning": "none; corpus was not used for tuning, algorithm inspection, or eval runs"
+  },
+  "summary": {
+    "topics": 24,
+    "cases": 24,
+    "answerable": 16,
+    "answerable_language": {
+      "en": 8,
+      "zh": 8
+    },
+    "answerable_fact_type": {
+      "identifier": 6,
+      "path": 4,
+      "project": 6
+    },
+    "no_answer": 8,
+    "no_answer_language": {
+      "en": 4,
+      "zh": 4
+    }
+  },
+  "topic_metadata": {
+    "holdout-en-id-queue-lease": {
+      "language": "en",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "identifier"
+    },
+    "holdout-en-id-replay-flag": {
+      "language": "en",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "identifier"
+    },
+    "holdout-en-id-audit-header": {
+      "language": "en",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "identifier"
+    },
+    "holdout-en-path-audit-log": {
+      "language": "en",
+      "fact_type": "path",
+      "answerable": true,
+      "scenario": "identifier"
+    },
+    "holdout-en-path-route-file": {
+      "language": "en",
+      "fact_type": "path",
+      "answerable": true,
+      "scenario": "identifier"
+    },
+    "holdout-en-project-kestrel-freeze": {
+      "language": "en",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-en-project-marmot-snapshots": {
+      "language": "en",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-en-project-osprey-alerts": {
+      "language": "en",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-zh-id-spool-var": {
+      "language": "zh",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "chinese_task"
+    },
+    "holdout-zh-id-drain-flag": {
+      "language": "zh",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "chinese_task"
+    },
+    "holdout-zh-id-ack-var": {
+      "language": "zh",
+      "fact_type": "identifier",
+      "answerable": true,
+      "scenario": "chinese_task"
+    },
+    "holdout-zh-path-imports": {
+      "language": "zh",
+      "fact_type": "path",
+      "answerable": true,
+      "scenario": "chinese_task"
+    },
+    "holdout-zh-path-deadletter": {
+      "language": "zh",
+      "fact_type": "path",
+      "answerable": true,
+      "scenario": "chinese_task"
+    },
+    "holdout-zh-project-pelican-window": {
+      "language": "zh",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-zh-project-quail-channel": {
+      "language": "zh",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-zh-project-raven-backup": {
+      "language": "zh",
+      "fact_type": "project",
+      "answerable": true,
+      "scenario": "project"
+    },
+    "holdout-na-en-ledger-retry-budget": {
+      "language": "en",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-en-gatekeeper-port": {
+      "language": "en",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-en-relay-cold-days": {
+      "language": "en",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-en-sable-upload-timeout": {
+      "language": "en",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-zh-exporter-retry-limit": {
+      "language": "zh",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-zh-audit-port": {
+      "language": "zh",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-zh-trace-cold-days": {
+      "language": "zh",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    },
+    "holdout-na-zh-snapshot-timeout": {
+      "language": "zh",
+      "fact_type": "missing",
+      "answerable": false,
+      "scenario": "no_answer"
+    }
+  },
+  "provenance_notes": "All cases, queries, evidence, notes, and project profiles are synthetic. Fixed as-of is part of the corpus contract. No private, home, quarantined, production, or previous-set material is included. No tuning or eval runs were performed."
+}

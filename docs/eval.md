@@ -153,3 +153,27 @@ unset profile
 ```
 
 MCP 同理，仅由宿主在进程启动时传入，调用参数不能选配置。试用成功时 stderr 输出算法标识、选入数、显式更正数、裁剪标志和耗时。观察空结果率、纠错量和延时分位数，不能把空结果率直接解释为正确拒绝率。若出现错误抑制、异常延迟或配置错误，移除变量并重启进程，确认不再输出 recall_trial，再用相同输入核对默认结果。关闭试用恢复旧生产路径。无需改写记忆库。
+
+## P1-02 Controlled replay
+
+Use Python 3 and an isolated, read-only Knowblazer test repository with its
+normal configuration marker. Use an absolute binary path and a trusted profile.
+The script sends only dev queries on stdin to three new MCP processes in order.
+It compares baseline and rollback packs after removing the generated timestamp
+and prints aggregate measurements. No shell export or permanent change is needed.
+
+```bash
+bwrap --ro-bind / / --unshare-net python3 scripts/trial-replay.py \
+  --binary "$BIN" --repo "$REPO" --cases "$CASES" --profile "$PROFILE"
+```
+
+The check uses the current clock and isolated XDG settings. Run away from
+midnight with frozen inputs. Use eval with a fixed reference time for scoring.
+The trial is experimental. Absolute score thresholds can suppress valid answers
+on smaller collections. Keep it disabled by default.
+
+参见[召回门控泛化实验](gate-generalization.md)，包含离线参数、独立套件和不启用结论。
+
+[逐段可回答性实验](section-gate.md)记录了三种离线模式、盲测失败原因和复跑方法。
+
+[Agent 事实级可回答性验证](fact-check/README.md)说明合成输入包、双条件对照和离线评分。

@@ -119,6 +119,9 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 		return nil, errors.New("task is required")
 	}
 	if opts.Match != nil {
+		if opts.Match.SectionGate != "" && opts.Experiment != nil {
+			return nil, errors.New("section gate cannot combine with group experiments")
+		}
 		if opts.Match.BaselineGate && (opts.Experiment == nil || opts.Experiment.Mode != ExperimentB || opts.Experiment.MaxScoreThreshold != 28) {
 			return nil, errors.New("baseline gate requires experiment B at 28")
 		}
@@ -159,7 +162,7 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	if minScore <= 0 {
 		minScore = DefaultMinScore
 	}
-	experience, diag := relevantExperience(repoRoot, task, TopK, minScore, opts.Experiment, opts.Match, tr)
+	experience, diag := relevantExperience(repoRoot, task, opts.Project, TopK, minScore, opts.Experiment, opts.Match, tr)
 	start := out.Len() + len("### Relevant Experience\n\n")
 	writeSection(&out, "Relevant Experience", experience)
 
@@ -404,7 +407,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 	return out
 }
 
-func relevantExperience(repoRoot string, task string, maxFiles int, minScore float64, exp *ExperimentConfig, match *MatchConfig, tr *Trace) ([]string, *Diagnostics) {
+func relevantExperience(repoRoot string, task string, project string, maxFiles int, minScore float64, exp *ExperimentConfig, match *MatchConfig, tr *Trace) ([]string, *Diagnostics) {
 	keywords := keywords(task)
 	var md *MatchDiagnostics
 	var mq matchQuery
@@ -502,7 +505,7 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 			baseScore = corpus.Score(sec.bmDoc, keywords)
 			score = baseScore
 		}
-		if match != nil && match.BaselineGate && baseScore >= minScore {
+		if match != nil && (match.BaselineGate || match.SectionGate == "guarded") && baseScore >= minScore {
 			baseline = append(baseline, baselineEntry{path: sec.path, priority: sec.priority, score: baseScore})
 		}
 		admitted := score >= minScore
@@ -568,6 +571,15 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 			diag.Decision = "reject"
 			diag.Reason = "baseline_empty"
 		}
+		// Use only the original query and selected bodies. A project label
+		// scopes the request and cannot itself support or veto the answer.
+		if match != nil && match.SupportGate && len(expSelected) > 0 && len(selected) > 0 {
+			bodies := make([]string, len(selected))
+			for i := range selected {
+				bodies[i] = selected[i].body
+			}
+			applySupportGate(&diag, task, project, bodies)
+		}
 		if tr != nil {
 			tr.Experiment = &diag
 		}
@@ -616,6 +628,32 @@ func relevantExperience(repoRoot string, task string, maxFiles int, minScore flo
 			}
 			kept = append(kept, c)
 		}
+		selected = kept
+	}
+	// Filter survivors only. Applying corrections first prevents a stale
+	// section from reappearing when its replacement lacks evidence.
+	if match != nil && match.SectionGate != "" && len(selected) > 0 {
+		guarded := false
+		if match.SectionGate == "guarded" {
+			for _, base := range baselineGatePool(baseline, maxFiles) {
+				if base.score >= 28 {
+					guarded = true
+					break
+				}
+			}
+		}
+		kept := selected[:0]
+		for _, c := range selected {
+			strong, veto := sectionEvidence(task, project, c.body)
+			fallback := guarded || match.SectionGate == "hybrid" && c.baseScore >= 28
+			if veto {
+				md.SectionVetoed++
+			}
+			if !veto && (strong || fallback) {
+				kept = append(kept, c)
+			}
+		}
+		md.SectionRemoved = len(selected) - len(kept)
 		selected = kept
 	}
 	var parts []string
