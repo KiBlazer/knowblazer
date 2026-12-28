@@ -50,6 +50,10 @@ func TestBriefCrossInterface(t *testing.T) {
 		}
 		return r.Result
 	}
+	selected := cli("--selective")
+	if !strings.Contains(selected, "afterexcerpt") || rpc("atlas", map[string]any{"selective": true}) != selected || rpc("atlas", map[string]any{"selective": "yes"}) != "error" {
+		t.Fatal(selected)
+	}
 	brief := cli("--brief")
 	id := regexp.MustCompile(`\[([a-f0-9]{20})\]`).FindStringSubmatch(brief)
 	if len(id) != 2 || rpc("atlas", map[string]any{"brief": true}) != brief || strings.Contains(brief, "afterexcerpt") {

@@ -494,7 +494,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		task = strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
 	}
 	if task == "" {
-		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain | --brief | --evidence <id>] [--history] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain | --brief | --selective | --evidence <id>] [--history] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -522,12 +522,13 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 2
 	}
 	pack, err := recall.GenerateTrialAware(repoRoot, recall.Options{
-		Task:     task,
-		Project:  resolution.Project,
-		Explain:  explain,
-		History:  hasFlag(args, "--history"),
-		Brief:    hasFlag(args, "--brief"),
-		Evidence: flagValue(args, "--evidence"),
+		Task:      task,
+		Project:   resolution.Project,
+		Explain:   explain,
+		History:   hasFlag(args, "--history"),
+		Brief:     hasFlag(args, "--brief"),
+		Selective: hasFlag(args, "--selective"),
+		Evidence:  flagValue(args, "--evidence"),
 	}, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "recall failed: %v\n", err)
@@ -1404,7 +1405,7 @@ func inferProjectName(workspace string) string {
 
 func flagTakesValue(name string) bool {
 	switch name {
-	case "--brief", "--history", "--explain", "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
+	case "--selective", "--brief", "--history", "--explain", "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
 		return false
 	default:
 		return true

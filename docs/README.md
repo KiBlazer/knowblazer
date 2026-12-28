@@ -58,3 +58,29 @@ when at least half of the unique query terms occur in its body. This is a
 display rule, not an answerability score. Check full evidence before acting
 on a partial excerpt. Expansion includes a single section within the pack
 budget. Use ordinary recall for the normal context or diagnostics.
+
+## Selective evidence (experimental)
+
+```sh
+knowblazer recall "orchid rollout rollback" --project atlas --selective
+```
+
+Use `selective: true` with MCP `knowblazer_context`. Choose one of selective,
+brief, evidence, or explain. Selective mode keeps the same required context
+as brief mode and omits daily notes. It runs local retrieval even when the
+response is empty. On success, append only nonempty output to the agent
+prompt. Skip the wrapper as well for an empty result. A failure to read
+required inputs returns an error.
+
+Among the already ranked sections, count distinct matching body terms,
+excluding front matter, heading lines, Source lines, single characters and
+common request words. A unique winner needs at least two matches and either
+one third of the query terms or four matches. Overlapping Chinese terms can
+count separately. This heuristic can miss paraphrases and select incidental
+matches. Verify the evidence against current code.
+
+The selected section is included in full, including governance warnings.
+Ambiguity, a section over 4096 bytes, or insufficient room for the section
+and 512 bytes of framing leaves only required context. Use ordinary recall
+for broader investigation, especially when a task depends on multiple
+decisions. Neither default retrieval nor agent setup enables this experiment.

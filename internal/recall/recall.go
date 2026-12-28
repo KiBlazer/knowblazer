@@ -32,6 +32,7 @@ type Options struct {
 	Explain    bool
 	History    bool
 	Brief      bool
+	Selective  bool
 	Evidence   string
 	Experiment *ExperimentConfig
 	Match      *MatchConfig
@@ -134,10 +135,10 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 		}
 	}
 
-	compact := opts.Brief || opts.Evidence != ""
+	compact := opts.Selective || opts.Brief || opts.Evidence != ""
 	if compact {
-		if opts.Explain || opts.Brief && opts.Evidence != "" {
-			return nil, errors.New("brief, evidence and explain are mutually exclusive")
+		if opts.Explain || opts.Selective && (opts.Brief || opts.Evidence != "") || opts.Brief && opts.Evidence != "" {
+			return nil, errors.New("selective, brief, evidence and explain are mutually exclusive")
 		}
 		if tr == nil {
 			tr = newTrace(now)

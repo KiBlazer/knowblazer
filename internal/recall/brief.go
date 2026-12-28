@@ -51,6 +51,14 @@ func briefPack(opts Options, tr *Trace, required []string) ([]byte, error) {
 	if out.Len() > MaxPackBytes-1024 {
 		return nil, errors.New("required context exceeds brief budget")
 	}
+	if opts.Selective {
+		if ref := selectEvidence(opts.Task, tr); ref != "" && out.Len()+len(tr.sections[ref].content)+512 <= MaxPackBytes {
+			sec := tr.sections[ref]
+			fmt.Fprintf(&out, "## Reference only. Verify scope and current code before use.\n[%s] %s\n%s\n", evidenceID(opts, ref, sec.content), clipExcerpt(ref, 180), sec.content)
+		}
+		tr.Pack = out.Bytes()
+		return tr.Pack, nil
+	}
 	out.WriteString("## Reference only. Verify scope and current code before use.\n")
 	matched := false
 	for i, ref := range tr.Ranked {
