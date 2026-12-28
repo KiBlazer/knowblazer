@@ -56,5 +56,46 @@ project isolation. Review legacy groups manually. Revoked or expired entries and
 direct source relationships are excluded from duplicate comparisons. Run this on
 trusted local snapshots. Reports include private paths, titles and source details.
 
-These states describe review decisions only. The command does not change retrieval,
+The command only reports decisions. It does not mutate the retrieval configuration,
 the existing same-day consolidation process, or the underlying notes.
+
+## Current experience and historical lookup
+
+CLI and MCP remember now store a project when explicitly selected, mapped,
+or identified by a Git root. Directory-only guesses are not persisted. Daily
+notes remain separate. Existing flat Markdown front matter keeps its values.
+The capture path fills missing origin, timestamp, status and scan level. An
+explicit scope on an imported note takes precedence over an inferred project.
+
+```sh
+knowblazer remember "Use the release checklist before rollout" --project atlas
+knowblazer recall "release checklist" --project atlas
+knowblazer recall "release checklist" --project atlas --history
+```
+
+A simple example for a manually curated replacement follows.
+
+```yaml
+---
+id: atlas.release.2
+project: atlas
+topic: release
+status: active
+verification: tested
+supersedes: atlas.release.1
+---
+```
+
+Use matching topic and project declarations on both records. Only explicit
+front matter links are authoritative for recall. References in the body are
+review hints. An unambiguous same-context replacement hides its predecessor
+from current recall. Cycles stay visible with a warning. Explicit project
+boundaries apply even with CLI `--history` or MCP `history: true`. Unscoped
+legacy notes remain eligible. Historical mode still ranks and limits results.
+Use `validity: revoked` or `validity: expired` to retire a record independently
+of its processing status. Verification metadata does not imply current validity.
+
+Automatic clustering separates projects. Notes with explicit identity, topic,
+scope, replacement or verification metadata stay standalone to avoid losing
+metadata. No bulk rewrite is required. These rules apply to experience recall,
+not to broad repository search, daily notes, or the project document itself.

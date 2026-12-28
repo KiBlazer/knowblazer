@@ -269,3 +269,34 @@ func BenchmarkQualityScan(b *testing.B) {
 		})
 	}
 }
+
+func TestFillMetadataWithoutClobbering(t *testing.T) {
+	root := newRepo(t)
+	f := filepath.Join(t.TempDir(), "test.md")
+	for _, sep := range []string{"\n", "\r\n"} {
+		raw := strings.ReplaceAll("---\ntopic: build\nsource: manual\n---\n# Build\ncontent here\n", "\n", sep)
+		if e := os.WriteFile(f, []byte(raw), 0600); e != nil {
+			t.Fatal(e)
+		}
+		var prev string
+		for i := 0; i < 2; i++ {
+			v, e := WithOptions(root, f, Options{Project: "atlas", AutoPromote: true})
+			if e != nil {
+				t.Fatal(e)
+			}
+			if v.Path == prev {
+				t.Fatal("overwritten")
+			}
+			prev = v.Path
+			data, e := os.ReadFile(v.Path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, s := range []string{"source: manual", "captured_at:", `project: "atlas"`, "topic: build", `status: "fresh"`} {
+				if strings.Count(string(data), s) != 1 {
+					t.Fatal(s, string(data))
+				}
+			}
+		}
+	}
+}

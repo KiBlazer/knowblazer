@@ -501,6 +501,10 @@ func parseDocument(relPath, content string) *document {
 	doc.verification = firstValue(fields, "verification", "verified")
 	doc.id = firstValue(fields, "id", "experience_id", "memory_id")
 	doc.status = strings.ToLower(strings.TrimSpace(firstValue(fields, "status")))
+	validity := strings.ToLower(firstValue(fields, "validity"))
+	if inactive(validity) || validity == "superseded" {
+		doc.status = validity
+	}
 	doc.title = firstValue(fields, "title")
 	if doc.title == "" {
 		doc.title = firstHeading(body)
@@ -591,7 +595,9 @@ func parseFrontMatter(text string) (map[string][]string, string, bool) {
 		}
 		key = strings.ToLower(strings.TrimSpace(key))
 		if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
-			// Ignore nested structures other than list values handled above.
+			// Nested keys are not top-level lifecycle declarations.
+			current = ""
+			continue
 		}
 		current = key
 		value = strings.TrimSpace(value)

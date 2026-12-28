@@ -712,3 +712,16 @@ func ProjectFile(root, key string) (string, error) {
 	}
 	return file, nil
 }
+
+// CaptureProject persists only explicit names, configured mappings and Git roots.
+// A directory name alone is not reliable enough for a durable scope.
+func CaptureProject(root, workspace, explicit string) (string, error) {
+	r := ResolveProject(root, ResolveOptions{Workspace: workspace, Project: explicit})
+	if r.Project == "" || r.Source == "directory-fallback" {
+		return "", nil
+	}
+	if _, err := ProjectFile(root, r.Project); err != nil {
+		return "", err
+	}
+	return r.Project, nil
+}

@@ -12,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/knowblazer/knowblazer/internal/bm25"
+	"github.com/knowblazer/knowblazer/internal/govern"
 	"github.com/knowblazer/knowblazer/internal/projectmap"
 	"github.com/knowblazer/knowblazer/internal/textutil"
 )
@@ -29,6 +30,7 @@ type Options struct {
 	Project    string
 	MinScore   float64
 	Explain    bool
+	History    bool
 	Experiment *ExperimentConfig
 	Match      *MatchConfig
 }
@@ -162,7 +164,7 @@ func generate(repoRoot string, opts Options, tr *Trace) ([]byte, error) {
 	if minScore <= 0 {
 		minScore = DefaultMinScore
 	}
-	experience, diag := relevantExperience(repoRoot, task, opts.Project, TopK, minScore, opts.Experiment, opts.Match, tr)
+	experience, diag := relevantExperience(repoRoot, task, opts.Project, opts.History, TopK, minScore, opts.Experiment, opts.Match, tr)
 	start := out.Len() + len("### Relevant Experience\n\n")
 	writeSection(&out, "Relevant Experience", experience)
 
@@ -407,7 +409,7 @@ func parseSections(relPath string, content string, priority int) []sectionItem {
 	return out
 }
 
-func relevantExperience(repoRoot string, task string, project string, maxFiles int, minScore float64, exp *ExperimentConfig, match *MatchConfig, tr *Trace) ([]string, *Diagnostics) {
+func relevantExperience(repoRoot string, task string, project string, history bool, maxFiles int, minScore float64, exp *ExperimentConfig, match *MatchConfig, tr *Trace) ([]string, *Diagnostics) {
 	keywords := keywords(task)
 	var md *MatchDiagnostics
 	var mq matchQuery
@@ -430,15 +432,20 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 	var allSections []sectionItem
 	var bmDocs []bm25.Document
 
+	files := map[string]string{}
+	var paths []string
 	root := filepath.Join(repoRoot, "experience")
 	_ = filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err == nil && entry.IsDir() && strings.EqualFold(entry.Name(), "quarantine") {
+			return filepath.SkipDir
+		}
+		if err == nil && entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
 		if tr != nil {
 			if err != nil && !(path == root && os.IsNotExist(err)) {
 				tr.Err = err
 				return err
-			}
-			if err == nil && entry.IsDir() && strings.EqualFold(entry.Name(), "quarantine") {
-				return filepath.SkipDir
 			}
 		}
 		if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
@@ -453,7 +460,7 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 		}
 		text := string(content)
 		priority := experiencePriority(repoRoot, path)
-		if priority == 2 && !isFreshAutoMemory(text) {
+		if priority == 2 && !isFreshAutoMemory(text) && !(history && govern.Historical(text)) {
 			return nil
 		}
 
@@ -461,8 +468,22 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 		if err != nil {
 			rel = path
 		}
-		secs := parseSections(filepath.ToSlash(rel), text, priority)
+		rel = filepath.ToSlash(rel)
+		files[rel] = text
+		paths = append(paths, rel)
+		return nil
+	})
+	decisions := govern.Current(files, project, history)
+	for _, rel := range paths {
+		decision := decisions[rel]
+		if decision.Hidden {
+			continue
+		}
+		secs := parseSections(rel, files[rel], experiencePriority(repoRoot, filepath.Join(repoRoot, rel)))
 		for i, sec := range secs {
+			if decision.Warning != "" {
+				sec.content = decision.Warning + "\n" + sec.content
+			}
 			if tr != nil {
 				sec.ref = fmt.Sprintf("%s#s%d", sec.path, i+1)
 				tr.Bodies[sec.ref] = sec.body
@@ -471,9 +492,7 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 			allSections = append(allSections, sec)
 			bmDocs = append(bmDocs, sec.bmDoc)
 		}
-		return nil
-	})
-
+	}
 	if len(bmDocs) == 0 {
 		return nil, diag
 	}
@@ -588,7 +607,7 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 		}
 	}
 	// Only filter after the gate. Never refill from ranks beyond the original top K.
-	if match != nil && match.SuppressSuperseded && len(selected) > 1 {
+	if !history && match != nil && match.SuppressSuperseded && len(selected) > 1 {
 		lead := selected[0]
 		kept := selected[:1]
 		for _, other := range selected[1:] {
@@ -600,7 +619,7 @@ func relevantExperience(repoRoot string, task string, project string, maxFiles i
 		}
 		selected = kept
 	}
-	if match != nil && match.Corrections && len(selected) > 1 {
+	if !history && match != nil && match.Corrections && len(selected) > 1 {
 		// An explicit correction may rank below the original. If it has
 		// multiple plausible targets, keep them all for review.
 		removed := make([]bool, len(selected))

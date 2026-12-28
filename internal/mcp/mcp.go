@@ -185,7 +185,7 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 			Project:   stringParam(params, "project"),
 		})
 		explain := boolParam(params, "explain")
-		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: resolution.Project, Explain: explain}, os.Stderr)
+		pack, err := recall.GenerateTrialAware(s.repoRoot, recall.Options{Task: task, Project: resolution.Project, Explain: explain, History: boolParam(params, "history")}, os.Stderr)
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -195,15 +195,19 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		if text == "" {
 			return fail(id, "text is required")
 		}
-		project := resolveProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
 		if boolParam(params, "daily") {
+			project := resolveProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
 			path, err := daily.Add(s.repoRoot, daily.AddOptions{Text: text})
 			if err != nil {
 				return fail(id, err.Error())
 			}
 			return ok(id, map[string]any{"path": path, "status": "daily", "project": project})
 		}
-		result, err := rememberText(s.repoRoot, text)
+		project, err := projectmap.CaptureProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
+		if err != nil {
+			return fail(id, err.Error())
+		}
+		result, err := rememberText(s.repoRoot, text, project)
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -224,7 +228,11 @@ func (s *Server) directToolResult(id any, name string, params map[string]any) *R
 		return ok(id, hits)
 	case "knowblazer_capture":
 		source := stringParam(params, "file")
-		result, err := capture.Markdown(s.repoRoot, source)
+		project, err := projectmap.CaptureProject(s.repoRoot, stringParam(params, "workspace"), stringParam(params, "project"))
+		if err != nil {
+			return fail(id, err.Error())
+		}
+		result, err := capture.WithOptions(s.repoRoot, source, capture.Options{Project: project})
 		if err != nil {
 			return fail(id, err.Error())
 		}
@@ -311,6 +319,7 @@ func (s *Server) toolDefinitions() []map[string]any {
 func knownToolDefinitions() map[string]map[string]any {
 	return map[string]map[string]any{
 		"knowblazer_context": toolDefinition("knowblazer_context", "Pull task context (governance plus relevant memory) for a coding task. Call before non-trivial work.", map[string]any{
+			"history":   map[string]any{"type": "boolean", "description": "Include superseded and withdrawn records for historical investigation."},
 			"task":      stringSchema("Task description to build context for."),
 			"project":   stringSchema("Optional project memory name."),
 			"workspace": workspaceSchema(),
@@ -329,7 +338,9 @@ func knownToolDefinitions() map[string]map[string]any {
 			"query": stringSchema("Search query."),
 		}, []string{"query"}),
 		"knowblazer_capture": toolDefinition("knowblazer_capture", "Capture a Markdown file into memory.", map[string]any{
-			"file": stringSchema("Markdown file path to capture."),
+			"file":      stringSchema("Markdown file path to capture."),
+			"project":   stringSchema("Optional project name."),
+			"workspace": workspaceSchema(),
 		}, []string{"file"}),
 	}
 }
@@ -357,7 +368,7 @@ func stringSchema(description string) map[string]any {
 	return map[string]any{"type": "string", "description": description}
 }
 
-func rememberText(repoRoot string, text string) (map[string]any, error) {
+func rememberText(repoRoot string, text string, project string) (map[string]any, error) {
 	file, err := os.CreateTemp("", "knowblazer-remember-*.md")
 	if err != nil {
 		return nil, err
@@ -371,7 +382,7 @@ func rememberText(repoRoot string, text string) (map[string]any, error) {
 	if err := file.Close(); err != nil {
 		return nil, err
 	}
-	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "mcp:remember"})
+	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "mcp:remember", Project: project})
 	if err != nil {
 		return nil, err
 	}

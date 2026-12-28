@@ -384,7 +384,7 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 	isDaily := hasFlag(args, "--daily") || hasFlag(args, "-d")
 	nonFlags := nonFlagArgs(args)
 	if len(nonFlags) < 1 {
-		fmt.Fprintln(stderr, "usage: knowblazer remember <text|file> [-d|--daily] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer remember <text|file> [-d|--daily] [--project <name>] [--workspace <dir>] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -403,11 +403,16 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		return 0
 	}
 
+	project, err := projectmap.CaptureProject(repoRoot, flagValue(args, "--workspace"), flagValue(args, "--project"))
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
 	// Check if single positional argument is an existing markdown file
 	if len(nonFlags) == 1 {
 		candidate := nonFlags[0]
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-			result, err := capture.MarkdownAuto(repoRoot, candidate)
+			result, err := capture.WithOptions(repoRoot, candidate, capture.Options{AutoPromote: true, Project: project})
 			if err != nil {
 				fmt.Fprintf(stderr, "remember failed: %v\n", err)
 				return 1
@@ -425,7 +430,7 @@ func runRemember(args []string, stdout io.Writer, stderr io.Writer) int {
 		}
 	}
 
-	path, err := rememberText(repoRoot, text, stderr)
+	path, err := rememberText(repoRoot, text, stderr, project)
 	if err != nil {
 		fmt.Fprintf(stderr, "remember failed: %v\n", err)
 		return 1
@@ -443,7 +448,7 @@ func reportIssues(w io.Writer, result capture.Result) {
 	}
 }
 
-func rememberText(repoRoot string, text string, stderr io.Writer) (string, error) {
+func rememberText(repoRoot string, text string, stderr io.Writer, project string) (string, error) {
 	if text == "" {
 		return "", fmt.Errorf("memory text is empty")
 	}
@@ -460,7 +465,7 @@ func rememberText(repoRoot string, text string, stderr io.Writer) (string, error
 	if err := file.Close(); err != nil {
 		return "", err
 	}
-	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "cli:remember"})
+	result, err := capture.WithOptions(repoRoot, name, capture.Options{AutoPromote: true, Origin: "cli:remember", Project: project})
 	if err != nil {
 		return "", err
 	}
@@ -489,7 +494,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		task = strings.TrimSpace(strings.Join(nonFlagArgs(args), " "))
 	}
 	if task == "" {
-		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain] [--repo <path>]")
+		fmt.Fprintln(stderr, "usage: knowblazer recall <task> [--project <name>] [--workspace <dir>] [--output <file>] [--explain] [--history] [--repo <path>]")
 		return 2
 	}
 	repoRoot, err := repoForArgs(args)
@@ -516,6 +521,7 @@ func runRecall(args []string, stdout io.Writer, stderr io.Writer) int {
 		Task:    task,
 		Project: resolution.Project,
 		Explain: explain,
+		History: hasFlag(args, "--history"),
 	}, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "recall failed: %v\n", err)
@@ -871,7 +877,12 @@ func runMemory(args []string, stdout io.Writer, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "usage: knowblazer memory capture <file>")
 			return 2
 		}
-		result, err := capture.Markdown(repoRoot, values[0])
+		project, err := projectmap.CaptureProject(repoRoot, flagValue(args, "--workspace"), flagValue(args, "--project"))
+		if err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		result, err := capture.WithOptions(repoRoot, values[0], capture.Options{Project: project})
 		if err != nil {
 			fmt.Fprintf(stderr, "capture failed: %v\n", err)
 			return 1
@@ -1387,7 +1398,7 @@ func inferProjectName(workspace string) string {
 
 func flagTakesValue(name string) bool {
 	switch name {
-	case "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
+	case "--history", "--explain", "--daily", "-d", "--skip-mcp", "--force", "-f", "--global", "-g", "--help", "-h", "--version", "-v":
 		return false
 	default:
 		return true

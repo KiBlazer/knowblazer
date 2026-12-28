@@ -231,3 +231,21 @@ func TestLineageIsNotDuplicateAndMissingSourceNeedsReview(t *testing.T) {
 		t.Fatalf("%v %+v", err, r.Summary)
 	}
 }
+
+func TestCurrentVisibilityRules(t *testing.T) {
+	files := map[string]string{
+		"a":         "---\nid: A\nsupersedes: B\n---\n",
+		"b":         "---\nid: B\nsupersedes: A\n---\n",
+		"foreign":   "---\nscope: project:other\n---\n",
+		"blocked":   "---\nvalidity: expired\nstatus: fresh\n---\n",
+		"old":       "---\nid: previous\n---\n",
+		"example":   "---\ntitle: test\n---\nSupersedes: previous\n",
+		"withdrawn": "---\nstatus: revoked\nsupersedes: previous\n---\n",
+	}
+	for _, history := range []bool{true, false} {
+		m := Current(files, "atlas", history)
+		if m["a"].Hidden || m["b"].Hidden || m["a"].Warning == "" || !m["foreign"].Hidden || m["blocked"].Hidden == history || m["old"].Hidden {
+			t.Fatal(m)
+		}
+	}
+}

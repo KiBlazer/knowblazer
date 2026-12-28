@@ -3,10 +3,12 @@ package consolidate
 import (
 	"bytes"
 	"fmt"
+	"github.com/knowblazer/knowblazer/internal/govern"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -35,6 +37,7 @@ type Result struct {
 }
 
 type memory struct {
+	project string
 	path    string
 	relPath string
 	title   string
@@ -43,7 +46,7 @@ type memory struct {
 }
 
 func Run(repoRoot string) (Result, error) {
-	fresh, err := freshMemories(repoRoot)
+	fresh, err := freshMemories(repoRoot, true)
 	if err != nil {
 		return Result{}, err
 	}
@@ -85,7 +88,7 @@ func Run(repoRoot string) (Result, error) {
 }
 
 func CountFresh(repoRoot string) (int, error) {
-	fresh, err := freshMemories(repoRoot)
+	fresh, err := freshMemories(repoRoot, false)
 	if err != nil {
 		return 0, err
 	}
@@ -96,7 +99,10 @@ func CountSynthesized(repoRoot string) (int, error) {
 	count := 0
 	root := filepath.Join(repoRoot, "experience", "synthesized")
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
+		if err == nil && entry.IsDir() && strings.EqualFold(entry.Name(), "quarantine") {
+			return filepath.SkipDir
+		}
+		if err != nil || !entry.Type().IsRegular() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
 			return nil
 		}
 		count++
@@ -105,11 +111,14 @@ func CountSynthesized(repoRoot string) (int, error) {
 	return count, err
 }
 
-func freshMemories(repoRoot string) ([]memory, error) {
+func freshMemories(repoRoot string, onlyMergeable bool) ([]memory, error) {
 	root := filepath.Join(repoRoot, "experience", "auto")
 	var items []memory
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
-		if err != nil || entry.IsDir() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
+		if err == nil && entry.IsDir() && strings.EqualFold(entry.Name(), "quarantine") {
+			return filepath.SkipDir
+		}
+		if err != nil || !entry.Type().IsRegular() || filepath.Ext(path) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
 			return nil
 		}
 		content, err := os.ReadFile(path)
@@ -117,7 +126,8 @@ func freshMemories(repoRoot string) ([]memory, error) {
 			return err
 		}
 		text := string(content)
-		if !isFresh(text) {
+		project, mergeable := govern.ClusterProject(text)
+		if (onlyMergeable && !mergeable) || !isFresh(text) {
 			return nil
 		}
 		rel, err := filepath.Rel(repoRoot, path)
@@ -125,7 +135,7 @@ func freshMemories(repoRoot string) ([]memory, error) {
 			return err
 		}
 		body := boundedBody(stripFrontMatter(text))
-		items = append(items, memory{
+		items = append(items, memory{project: project,
 			path:    path,
 			relPath: filepath.ToSlash(rel),
 			title:   title(text),
@@ -161,7 +171,7 @@ func clusterMemories(items []memory) [][]memory {
 		assigned[i] = true
 		cluster := []memory{items[i]}
 		for j := i + 1; j < len(items); j++ {
-			if assigned[j] {
+			if assigned[j] || items[j].project != items[i].project {
 				continue
 			}
 			if textutil.Jaccard(items[i].tokens, items[j].tokens) < clusterThreshold {
@@ -204,7 +214,7 @@ func appendTarget(targetDir string, cluster []memory, now time.Time) (string, bo
 	bestPath := ""
 	bestScore := 0.0
 	for _, entry := range entries {
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
+		if !entry.Type().IsRegular() || filepath.Ext(entry.Name()) != ".md" || strings.EqualFold(entry.Name(), "README.md") {
 			continue
 		}
 		path := filepath.Join(targetDir, entry.Name())
@@ -213,7 +223,8 @@ func appendTarget(targetDir string, cluster []memory, now time.Time) (string, bo
 			continue
 		}
 		text := string(content)
-		if !strings.Contains(text, `status: "synthesized"`) || !sameDay(text, entry.Name(), now) {
+		project, mergeable := govern.ClusterProject(text)
+		if !mergeable || project != cluster[0].project || !strings.Contains(text, `status: "synthesized"`) || !sameDay(text, entry.Name(), now) {
 			continue
 		}
 		for _, body := range sectionBodies(text) {
@@ -319,8 +330,11 @@ func synthesizedContent(items []memory, capturedAt time.Time) []byte {
 		sources = append(sources, item.relPath)
 	}
 	var out bytes.Buffer
-	fmt.Fprintf(&out, `---
-title: "%s"
+	out.WriteString("---\n")
+	if items[0].project != "" {
+		fmt.Fprintf(&out, "project: %s\n", strconv.Quote(items[0].project))
+	}
+	fmt.Fprintf(&out, `title: "%s"
 type: "experience"
 status: "synthesized"
 source: "knowblazer consolidate"
